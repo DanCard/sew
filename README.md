@@ -1,0 +1,158 @@
+# Atom Simulation Project
+
+This project is a 3D physics simulation of atomic particles (electrons and protons) interacting through electromagnetic forces. It uses VTK (Visualization Toolkit) for rendering and visualization, and implements both Coulomb and magnetic dipole-dipole interactions between particles.
+
+## Project Structure
+
+### Main Application Files
+
+- **main.cpp**: Entry point of the application. Handles command-line arguments, initializes the simulation context, sets up the VTK rendering pipeline, creates the physics calculation thread, and manages the main simulation loop.
+
+- **CMakeLists.txt**: CMake build configuration file that defines the project structure, required libraries (VTK), compiler flags, and build settings.
+
+### Physics and Simulation Core
+
+- **Physics.cpp**: Contains the core physics calculation logic including:
+  - Coulomb force calculations between charged particles
+  - Magnetic dipole-dipole force calculations
+  - Particle dynamics and motion integration
+  - Energy clamping to prevent particles from escaping
+  - Logging and debugging functionality for magnetic force fluctuations
+  - Time-stepping and simulation control
+
+- **Physics.h**: Header file declaring the physics-related functions:
+  - `calculateTotalElectronEnergy()`: Calculates total energy of electrons
+  - `logParticleState()`: Logs particle state information
+  - `physics_calc_thread()`: Main physics calculation thread function
+
+- **CreateParticles.cpp**: Handles particle initialization and creation:
+  - Creates electron and proton particles with appropriate properties
+  - Sets up particle positions, charges, masses, and magnetic moments
+  - Initializes particle actors for visualization
+  - Manages particle color assignment and force visualization
+
+- **CreateParticles.h**: Header file declaring particle creation functions:
+  - `initializeParticles()`: Initializes particles in the simulation context
+
+### Rendering and Visualization
+
+- **Rendering.cpp**: Manages the 3D rendering aspects:
+  - Updates particle actor positions and properties in the scene
+  - Handles force arrow visualization for different force types
+  - Sets up the 3D scene with axes and background
+  - Configures camera settings for optimal viewing
+
+- **Rendering.h**: Header file declaring rendering functions:
+  - `updateParticleActors()`: Updates particle positions and visual properties
+  - `SetupScene()`: Sets up the 3D scene with actors
+  - `SetupCamera()`: Configures camera settings
+
+- **ActorFactory.cpp**: Creates VTK actors for visualization:
+  - Creates particle actors with appropriate geometry and appearance
+  - Creates force visualization arrows
+  - Handles particle tagging for interaction handling
+
+- **ActorFactory.h**: Header file declaring actor factory functions:
+  - `createParticleActor()`: Creates particle actors with specified properties
+  - `createForceArrowActor()`: Creates force visualization arrows
+  - `TagParticleIndex()` / `ReadParticleIndex()`: Functions for tagging and reading particle indices
+
+- **Tail.cpp**: Manages particle tail visualization:
+  - Creates and updates particle trails
+  - Handles tail length and opacity management
+
+- **Tail.h**: Header file declaring tail functions:
+  - `updateParticleTails()`: Updates particle tail visualization
+
+### User Interface and Interaction
+
+- **Hud.cpp**: Handles Heads-Up Display (HUD) elements:
+  - Creates and manages on-screen text elements (FPS, time step, controls)
+  - Updates UI elements during simulation
+
+- **Hud.h**: Header file declaring HUD functions:
+  - `SetupUI()`: Sets up UI elements
+  - `updateUI()`: Updates UI elements
+
+- **InteractorStyle.cpp**: Implements custom interaction handling:
+  - Mouse movement handling for particle hover information
+  - Keyboard controls for simulation interaction
+  - Particle redirection and velocity control
+
+- **InteractorStyle.h**: Header file declaring interactor style functions:
+  - `KeyPressInteractorStyle`: Custom interactor style class
+  - `OnMouseMove()`: Mouse movement event handler
+  - `OnKeyPress()`: Keyboard press event handler
+
+### Simulation Control and Utilities
+
+- **RenderLoop.cpp**: Manages the rendering loop and periodic logging:
+  - Handles periodic logging of particle states
+  - Manages dynamic logging intervals based on particle proximity
+  - Implements the VTK timer callback function
+
+- **RenderLoop.h**: Header file declaring render loop functions:
+  - `handlePeriodicLogging()`: Handles periodic logging logic
+  - `vtkTimerCallback()`: VTK timer callback function
+
+- **SaveWindowGeometry.cpp**: Saves and loads window geometry settings:
+  - Saves window position and size when closing
+  - Loads window position and size on startup
+
+- **SaveWindowGeometry.h**: Header file declaring window geometry functions:
+  - `saveWindowGeometry()`: Saves window geometry
+  - `loadWindowGeometry()`: Loads window geometry
+
+### Supporting Headers
+
+- **Types.h**: Defines core data structures:
+  - `Particle`: Structure representing individual particles with properties and actors
+  - `SimulationContext`: Structure containing the entire simulation state
+  - Global context declaration
+
+- **Vector.h**: Provides vector math utilities:
+  - Defines Vec3 as a 3D vector type
+  - Implements vector arithmetic operations
+  - Provides utility functions for vector operations
+
+- **Constants.h**: Defines physical and simulation constants:
+  - Physical constants (electron charge, masses, Coulomb constant, etc.)
+  - Simulation parameters (time steps, logging thresholds, etc.)
+  - Compile-time configuration options
+
+## Key Features
+
+1. **Electromagnetic Force Simulation**: Models both Coulomb forces (electric) and magnetic dipole-dipole forces
+2. **3D Visualization**: Uses VTK for 3D rendering with particle trails and force visualization
+3. **Interactive Controls**: Keyboard controls for particle manipulation and simulation parameters
+4. **Dynamic Logging**: Periodic logging of particle states with adjustable intervals
+5. **Energy Conservation**: Implements energy clamping to prevent particles from escaping
+6. **Performance Optimized**: Uses LOD (Level of Detail) actors and efficient rendering
+
+### Force Arrow Legend
+
+- **Red** (`0.95, 0.35, 0.35`): Electric force contribution from electrons
+- **Blue** (`0.25, 0.55, 0.95`): Electric force contribution from protons
+- **Lime Green** (`0.35, 0.95, 0.35`): Total electric (Coulomb) force acting on the particle
+- **White** (`0.95, 0.95, 0.95`): Net force, combining electric, magnetic and Lorentz terms if enabled
+- **Golden Yellow** (`0.95, 0.85, 0.25`): Magnetic dipole-dipole contribution
+
+## Building and Running
+
+To build and run this project, you'll need:
+
+- CMake 3.12 or higher
+- VTK (Visualization Toolkit) library
+- C++17 compatible compiler
+
+Build instructions:
+
+```bash
+mkdir build
+cd build
+cmake ..
+make
+./AtomSimulation [number_of_electrons]
+```
+
+The simulation will run with the specified number of electrons (default is 1) and an equal number of protons.

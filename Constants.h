@@ -1,0 +1,25 @@
+// Physical and simulation constants
+#pragma once
+
+constexpr double E_CHARGE = 1.60217663e-19;
+constexpr double M_ELECTRON = 9.1093837e-31;
+constexpr double M_PROTON = 1.67262192e-27;
+constexpr double K_COULOMB = 8.98755179e9;
+constexpr double PI = 3.14159265358979323846;
+constexpr double K_MAGNETIC = 1e-7;            // mu_0 / (4 * PI)
+constexpr double BOHR_MAGNETON = 9.274e-24;    // J/T
+constexpr double PARTICLE_MAGNETON = 5e-24;    // J/T
+constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
+
+// Set to 1 to include Lorentz force calculations at compile time.
+// Can be overridden via compiler flags: -DENABLE_LORENTZ_FORCE=1
+#define ENABLE_LORENTZ_FORCE 0
+constexpr double F_ELECTRON = 1.2356E20;                                                          // Hz
+constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);                                 // Hz
+constexpr double DEFAULT_TIME_STEP = 1e-28;                                                       // seconds
+constexpr double EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ = 1e-25;                                    // m^2
+constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ * 64.0; // m^2
+
+constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true; // When true, seed particle phases at 0 or π instead of any value.
+
+constexpr int DEFAULT_LOG_INTERVAL_MS = 1 * 1000.0;

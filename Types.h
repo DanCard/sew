@@ -1,0 +1,129 @@
+// Central types for the simulation
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <deque>
+#include <vector>
+
+#include <vtkSmartPointer.h>
+#include <vtkActor.h>
+#include <vtkLODActor.h>
+#include <vtkTransform.h>
+
+class vtkActor;
+class vtkLODActor;
+class vtkRenderer;
+class vtkTextActor;
+class vtkTimerLog;
+class vtkTransform;
+
+#include "Constants.h"
+#include "Vector.h"
+
+enum ParticleType
+{
+    ELECTRON,
+    PROTON
+};
+
+struct Particle
+{
+    int index;
+    ParticleType type;
+    Vec3 pos{0, 0, 0};
+    Vec3 vel{0, 0, 0};
+    Vec3 total_force{0, 0, 0};
+    Vec3 e_force{0, 0, 0};
+    Vec3 m_force{0, 0, 0};
+    Vec3 e_force_from_elctrns{0, 0, 0};
+    Vec3 e_force_from_protons{0, 0, 0};
+    Vec3 e_force_log{0, 0, 0};
+    Vec3 mag_force_log{0, 0, 0}; // Can't use the regular m_force because that one gets zero'd out during calcs.
+                                 // This one only gets set with correct values, not zero'd.
+                                 // If use direct one, then will often visualize zero vector or partial zero vector.
+    Vec3 e_f_from_elctrns_for_vis{0, 0, 0};
+    Vec3 e_f_from_protons_for_vis{0, 0, 0};
+#if ENABLE_LORENTZ_FORCE // Insignificant. Good to turn off to speed up calcs.
+    Vec3 lorentz_f{0, 0, 0};
+    Vec3 lorentz_f_log{0, 0, 0};
+#endif
+    double mass = 0.0;
+    double charge = 0.0;
+    double base_charge = 0.0; // p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
+    double frequency = 0.0;
+    double phase_offset = 0.0;
+    Vec3 color{0, 0, 0};
+
+    // Magnetic
+    Vec3 magnet_dir{0, 1, 0};     // A constant
+    double base_magnet = 0.0;     // Likely wrong.  Different value for Electron and Proton.
+    double magnet_strength = 0.0; // Magnetic momement strength.  Sinusoidal between 0 and 2 bohr magneton.
+
+    // Below used for logging.
+    bool clamped = false;    // Did we lower the total energy?
+    int n_clamped = 0;       // Number of times we clamped between periodic logging.
+    double max_energy = 0.0; // Max energy calculated between a logging interval.
+    double min_energy = 100;
+
+    vtkSmartPointer<vtkLODActor> actor;
+    vtkSmartPointer<vtkTransform> actor_transform;
+    // Non-uniform scale applied after orienting the actor; electrons widen in the dipole plane,
+    // protons stretch along it.
+    Vec3 actor_local_scale{1.0, 1.0, 1.0};
+    bool align_actor_with_magnet = false;
+    vtkSmartPointer<vtkActor> electron_force_actor;
+    vtkSmartPointer<vtkActor> proton_force_actor;
+    vtkSmartPointer<vtkTransform> electron_force_transform;
+    vtkSmartPointer<vtkTransform> proton_force_transform;
+    std::deque<vtkSmartPointer<vtkActor>> tail_actors;
+    vtkSmartPointer<vtkActor> total_force_actor;
+    vtkSmartPointer<vtkTransform> total_force_transform;
+    vtkSmartPointer<vtkActor> total_electric_force_actor;
+    vtkSmartPointer<vtkTransform> total_electric_force_transform;
+    vtkSmartPointer<vtkActor> magnetic_force_actor;
+    vtkSmartPointer<vtkTransform> magnetic_force_transform;
+    vtkSmartPointer<vtkActor> magnetic_field_actor;
+    vtkSmartPointer<vtkTransform> magnetic_field_transform;
+    Vec3 prev_m_force_for_log{0, 0, 0};
+    double prev_m_force_mag = 0.0;
+    Vec3 prev_m_force_monitor{0, 0, 0};
+    bool has_prev_m_force_sample = false;
+    int m_force_fluctuation_streak = 0;
+    bool m_force_debug_break_invoked = false;
+};
+
+struct SimulationContext
+{
+    std::vector<Particle> particles;
+    std::atomic<bool> run_physics_calc_thread{true};
+    std::atomic<double> time_step_duration{DEFAULT_TIME_STEP};
+    std::atomic<long> n_time_steps{0};          // Total number of time steps.  For logging and or debug.
+    std::atomic<long> time_steps_this_frame{0}; // For logging and or debug.
+    std::atomic<long> magnetic_force_logs{0};   // Number of times we emitted detailed magnetic logging.
+    std::atomic<bool> dynamic_logging_enabled{false};
+    // Used when we want extra logging if particles are close
+    std::atomic<double> min_particle_dist_sq{0.0};
+    std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
+    std::atomic<bool> log_coulomb_details{true};
+    std::atomic<bool> log_energy_details{true};
+    std::atomic<bool> log_force_details{true};
+    std::atomic<bool> log_magnet_details{true};
+    std::atomic<bool> show_source_force_arrows{false};
+    double sum_of_proton_charges; // Equals: num_electrons * E_CHARGE;
+
+    // VTK UI state
+    vtkRenderer *renderer = nullptr;
+    vtkTextActor *fps_actor = nullptr;
+    vtkTextActor *dt_actor = nullptr;
+    vtkTextActor *steps_actor = nullptr;
+    vtkTextActor *controls_actor = nullptr;
+    vtkTextActor *perf_actor = nullptr;
+    vtkTimerLog *timer_log = nullptr;
+    std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::time_point{};
+    std::chrono::steady_clock::time_point last_fps_update_time;
+    int frame_count = 0;
+};
+
+// Global context (defined in main.cpp)
+extern SimulationContext g_ctx;

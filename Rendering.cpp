@@ -1,0 +1,364 @@
+#include "Rendering.h"
+#include "Constants.h"
+#include "Physics.h"
+
+#include <vtkActor.h>
+#include <vtkAxesActor.h>
+#include <vtkCallbackCommand.h>
+#include <vtkCaptionActor2D.h>
+#include <vtkCellArray.h>
+#include <vtkInformation.h>
+#include <vtkInformationIntegerKey.h>
+#include <vtkLODActor.h>
+#include <vtkNamedColors.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkProp.h>
+#include <vtkPropPicker.h>
+#include <vtkProperty.h>
+#include <vtkRenderWindow.h>
+#include <vtkRenderWindowInteractor.h>
+#include <vtkRenderer.h>
+#include <vtkSphereSource.h>
+#include <vtkTextActor.h>
+#include <vtkTextProperty.h>
+#include <vtkTimerLog.h>
+#include <vtkVertex.h>
+#include <vtkInteractorStyleTrackballCamera.h>
+#include <vtkCamera.h>
+#include <vtkObjectFactory.h>
+#include <vtkTransform.h>
+#include <vtkMatrix4x4.h>
+#include "Tail.h"
+#include "Hud.h"
+#include "RenderLoop.h"
+#include "ActorFactory.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <random>
+#include <sstream>
+
+// Actor creation and tagging moved to ActorFactory.*
+
+// Tagging helpers moved to ActorFactory.*
+
+// tail utilities moved to Tail.cpp
+
+namespace
+{
+    constexpr double VISUAL_SCALE_FACTOR = 1e12;
+    constexpr double FORCE_ARROW_VISUAL_SCALE = 5.0;
+    constexpr double FORCE_ARROW_MIN_VISIBLE_FORCE = 1e-8;
+    constexpr double FORCE_ARROW_MIN_LENGTH = 0.002;
+    constexpr double FORCE_ARROW_MAX_LENGTH = 2.5;
+    constexpr double FORCE_ARROW_THICKNESS = 0.018;
+    constexpr double FORCE_ARROW_BASE_OFFSET = 0.008;
+    constexpr double MAG_FIELD_BASE_SCALE = 0.05;
+    constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-4;
+    constexpr double MAG_FIELD_MIN_SCALE_FACTOR = 0.45;
+    constexpr double MAG_FIELD_MAX_SCALE_FACTOR = 0.95;
+    constexpr double MAG_FIELD_MIN_OPACITY = 0.18;
+    constexpr double MAG_FIELD_MAX_OPACITY = 0.55;
+
+    void updateForceArrowActor(const Vec3 &force,
+                               vtkActor *actor,
+                               vtkTransform *transform,
+                               const Vec3 &scaled_pos)
+    {
+        if (!actor || !transform)
+            return;
+
+        double force_mag = magnitude(force);
+        if (!std::isfinite(force_mag) || force_mag < FORCE_ARROW_MIN_VISIBLE_FORCE)
+        {
+            actor->SetVisibility(false);
+            return;
+        }
+
+        double length = force_mag * FORCE_ARROW_VISUAL_SCALE;
+        length = std::clamp(length, FORCE_ARROW_MIN_LENGTH, FORCE_ARROW_MAX_LENGTH);
+
+        Vec3 dir = normalize(force);
+        Vec3 ref_up{0.0, 0.0, 1.0};
+        if (std::abs(dot(dir, ref_up)) > 0.98)
+        {
+            ref_up = {0.0, 1.0, 0.0};
+        }
+
+        Vec3 y_axis = cross(ref_up, dir);
+        double y_len = magnitude(y_axis);
+        if (y_len < 1e-12)
+        {
+            actor->SetVisibility(false);
+            return;
+        }
+        y_axis = y_axis / y_len;
+        Vec3 z_axis = cross(dir, y_axis);
+
+        Vec3 base_pos = scaled_pos + dir * FORCE_ARROW_BASE_OFFSET;
+
+        vtkNew<vtkMatrix4x4> matrix;
+        matrix->Identity();
+        for (int row = 0; row < 3; ++row)
+        {
+            matrix->SetElement(row, 0, dir[row] * length);
+            matrix->SetElement(row, 1, y_axis[row] * FORCE_ARROW_THICKNESS);
+            matrix->SetElement(row, 2, z_axis[row] * FORCE_ARROW_THICKNESS);
+            matrix->SetElement(row, 3, base_pos[row]);
+        }
+        transform->SetMatrix(matrix);
+        actor->SetPosition(0.0, 0.0, 0.0);
+        actor->SetVisibility(true);
+    }
+} // namespace
+
+void updateParticleActors(SimulationContext *ctx)
+{
+    const bool show_source_force_arrows = ctx->show_source_force_arrows.load();
+    for (size_t i = 0; i < ctx->particles.size(); ++i)
+    {
+        auto &p = ctx->particles[i];
+        Vec3 scaled_pos = p.pos * VISUAL_SCALE_FACTOR;
+        double charge_ratio = std::abs(p.charge) / (2.0 * E_CHARGE);
+        constexpr double PARTICLE_MIN_SCALE = 0.2;
+        constexpr double PARTICLE_MAX_SCALE_FACTOR = 3.9;
+        double scale = PARTICLE_MIN_SCALE + PARTICLE_MAX_SCALE_FACTOR * charge_ratio;
+        if (p.actor_transform)
+        {
+            Vec3 z_axis{0.0, 0.0, 1.0};
+            Vec3 x_axis{1.0, 0.0, 0.0};
+            Vec3 y_axis{0.0, 1.0, 0.0};
+            if (p.align_actor_with_magnet)
+            {
+                Vec3 normal = p.magnet_dir;
+                double normal_len = magnitude(normal);
+                if (normal_len < 1e-6)
+                {
+                    normal = {0.0, 1.0, 0.0};
+                    normal_len = 1.0;
+                }
+                z_axis = normal / normal_len;
+                Vec3 ref = {0.0, 1.0, 0.0};
+                if (std::abs(dot(z_axis, ref)) > 0.98)
+                {
+                    ref = {1.0, 0.0, 0.0};
+                }
+                x_axis = cross(ref, z_axis);
+                double x_len = magnitude(x_axis);
+                if (x_len < 1e-6)
+                {
+                    ref = {1.0, 0.0, 0.0};
+                    x_axis = cross(ref, z_axis);
+                    x_len = magnitude(x_axis);
+                }
+                if (x_len > 0.0)
+                {
+                    x_axis = x_axis / x_len;
+                }
+                y_axis = cross(z_axis, x_axis);
+            }
+
+            double sx = scale * p.actor_local_scale[0];
+            double sy = scale * p.actor_local_scale[1];
+            double sz = scale * p.actor_local_scale[2];
+
+            vtkNew<vtkMatrix4x4> matrix;
+            matrix->Identity();
+            for (int row = 0; row < 3; ++row)
+            {
+                matrix->SetElement(row, 0, x_axis[row] * sx);
+                matrix->SetElement(row, 1, y_axis[row] * sy);
+                matrix->SetElement(row, 2, z_axis[row] * sz);
+                matrix->SetElement(row, 3, scaled_pos[row]);
+            }
+            p.actor_transform->SetMatrix(matrix);
+            p.actor->GetProperty()->SetOpacity(charge_ratio);
+        }
+        else
+        {
+            p.actor->SetPosition(scaled_pos[0], scaled_pos[1], scaled_pos[2]);
+            p.actor->SetScale(scale, scale, scale);
+            p.actor->GetProperty()->SetOpacity(charge_ratio);
+        }
+        updateParticleTails(ctx, p, scaled_pos, static_cast<int>(i));
+
+        if (show_source_force_arrows)
+        {
+            updateForceArrowActor(p.e_f_from_protons_for_vis,
+                                  p.proton_force_actor,
+                                  p.proton_force_transform,
+                                  scaled_pos);
+            updateForceArrowActor(p.e_f_from_elctrns_for_vis,
+                                  p.electron_force_actor,
+                                  p.electron_force_transform,
+                                  scaled_pos);
+        }
+        else
+        {
+            if (p.proton_force_actor)
+                p.proton_force_actor->SetVisibility(false);
+            if (p.electron_force_actor)
+                p.electron_force_actor->SetVisibility(false);
+        }
+        updateForceArrowActor(p.e_force_log,
+                              p.total_electric_force_actor,
+                              p.total_electric_force_transform,
+                              scaled_pos);
+        updateForceArrowActor(p.total_force,
+                              p.total_force_actor,
+                              p.total_force_transform,
+                              scaled_pos);
+        updateForceArrowActor(p.mag_force_log,
+                              p.magnetic_force_actor,
+                              p.magnetic_force_transform,
+                              scaled_pos);
+
+        if (p.magnetic_field_actor && p.magnetic_field_transform)
+        {
+            double strength_ratio = 0.0;
+            if (p.base_magnet > 0.0)
+            {
+                strength_ratio = p.magnet_strength / (2.0 * p.base_magnet);
+            }
+            strength_ratio = std::clamp(strength_ratio, 0.0, 1.0);
+
+            if (strength_ratio < MAG_FIELD_MIN_VIS_STRENGTH)
+            {
+                p.magnetic_field_actor->SetVisibility(false);
+            }
+            else
+            {
+                Vec3 axis = p.magnet_dir;
+                double axis_len = magnitude(axis);
+                if (axis_len < 1e-6)
+                {
+                    axis = {0.0, 1.0, 0.0};
+                    axis_len = 1.0;
+                }
+                Vec3 z_axis = axis / axis_len;
+                Vec3 ref = {0.0, 1.0, 0.0};
+                if (std::abs(dot(z_axis, ref)) > 0.98)
+                {
+                    ref = {1.0, 0.0, 0.0};
+                }
+                Vec3 x_axis = cross(ref, z_axis);
+                double x_len = magnitude(x_axis);
+                if (x_len < 1e-6)
+                {
+                    x_axis = {1.0, 0.0, 0.0};
+                    x_len = 1.0;
+                }
+                x_axis = x_axis / x_len;
+                Vec3 y_axis = cross(z_axis, x_axis);
+
+                double scale_factor = MAG_FIELD_BASE_SCALE * (MAG_FIELD_MIN_SCALE_FACTOR + (MAG_FIELD_MAX_SCALE_FACTOR - MAG_FIELD_MIN_SCALE_FACTOR) * strength_ratio);
+
+                vtkNew<vtkMatrix4x4> matrix;
+                matrix->Identity();
+                for (int row = 0; row < 3; ++row)
+                {
+                    matrix->SetElement(row, 0, x_axis[row] * scale_factor);
+                    matrix->SetElement(row, 1, y_axis[row] * scale_factor);
+                    matrix->SetElement(row, 2, z_axis[row] * scale_factor);
+                    matrix->SetElement(row, 3, scaled_pos[row]);
+                }
+                p.magnetic_field_transform->SetMatrix(matrix);
+
+                double opacity = MAG_FIELD_MIN_OPACITY + (MAG_FIELD_MAX_OPACITY - MAG_FIELD_MIN_OPACITY) * strength_ratio;
+                p.magnetic_field_actor->GetProperty()->SetOpacity(opacity);
+                p.magnetic_field_actor->SetVisibility(true);
+            }
+        }
+    }
+}
+
+void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx)
+{
+    for (const auto &p : ctx.particles)
+    {
+        renderer->AddActor(p.actor);
+        renderer->AddActor(p.electron_force_actor);
+        renderer->AddActor(p.proton_force_actor);
+        renderer->AddActor(p.total_electric_force_actor);
+        renderer->AddActor(p.total_force_actor);
+        renderer->AddActor(p.magnetic_force_actor);
+        renderer->AddActor(p.magnetic_field_actor);
+    }
+    vtkNew<vtkAxesActor> axes;
+    axes->SetTotalLength(8.0, 8.0, 8.0);
+    axes->SetShaftTypeToLine();
+    axes->SetNormalizedTipLength(0.0, 0.0, 0.0);
+    axes->GetXAxisCaptionActor2D()->GetCaptionTextProperty()->SetFontSize(4);
+    axes->GetYAxisCaptionActor2D()->GetCaptionTextProperty()->SetFontSize(4);
+    axes->GetZAxisCaptionActor2D()->GetCaptionTextProperty()->SetFontSize(4);
+    vtkNew<vtkTextProperty> axisLabelProperty;
+    axisLabelProperty->SetOpacity(0.1);
+    axes->GetXAxisCaptionActor2D()->SetCaptionTextProperty(axisLabelProperty);
+    axes->GetYAxisCaptionActor2D()->SetCaptionTextProperty(axisLabelProperty);
+    axes->GetZAxisCaptionActor2D()->SetCaptionTextProperty(axisLabelProperty);
+    renderer->AddActor(axes);
+    renderer->SetBackground(0.0, 0.0, 0.0);
+}
+
+/*
+ * SetupCamera
+ * --------------------------------------
+ * Establishes a sensible initial camera for the current scene and renderer.
+ *
+ * What this does and why:
+ * - ResetCamera():
+ *     Fits the camera frustum to include the bounds of all visible props
+ *     (actors) currently added to the renderer. VTK computes a focal point
+ *     and a distance from that point so the entire scene is visible with the
+ *     camera’s current view angle (FOV). This is a deterministic “good
+ *     starting point” regardless of how many particles are spawned.
+ *
+ * - Dolly(0.4):
+ *     A dolly factor < 1.0 moves the camera closer to the focal point along
+ *     the view vector; > 1.0 moves it away. Applying this immediately after
+ *     ResetCamera() keeps the scene framed but adds a slightly tighter view
+ *     that feels more immersive. The focal point remains the same; only the
+ *     camera position changes along the view direction.
+ *
+ * - ResetCameraClippingRange():
+ *     After moving/rotating the camera, recomputes near/far clip planes so the
+ *     scene isn’t inadvertently clipped by an outdated range. This is
+ *     especially important after Dolly()
+ *     because it changes the camera distance significantly.
+ *
+ * Notes / customization:
+ * - Field of view (FOV): This function does not set FOV explicitly; VTK’s
+ *   camera defaults to a view angle of ~30°. You can make the FOV wider/narrower
+ *   by calling SetViewAngle(degrees):
+ *       renderer->GetActiveCamera()->SetViewAngle(35.0); // example
+ *
+ * - Fixed view example:
+ *   To enforce a specific pose rather than the automatic ResetCamera() pose,
+ *   directly set it:
+ *       auto cam = renderer->GetActiveCamera();
+ *       cam->SetPosition(0.0, 0.0, 5.0);
+ *       cam->SetFocalPoint(0.0, 0.0, 0.0);
+ *       cam->SetViewUp(0.0, 1.0, 0.0);
+ *       renderer->ResetCameraClippingRange();
+ *
+ * - Coordinate scale:
+ *   The simulation uses world-space meters, but visualization often scales
+ *   particle positions (see VISUAL_SCALE_FACTOR). ResetCamera() and Dolly()
+ *   operate in whatever coordinates the actors use; no additional conversion
+ *   is required here.
+ */
+void SetupCamera(vtkRenderer *renderer)
+{
+    // Fit the camera to all visible actors so the scene is fully in view.
+    renderer->ResetCamera();
+
+    // Nudge the camera closer for a tighter initial framing.
+    constexpr double INITIAL_CAMERA_DOLLY = 16; // < 1.0 zooms out, > 1 zooms in.
+    renderer->GetActiveCamera()->Dolly(INITIAL_CAMERA_DOLLY);
+
+    // Ensure near/far clipping planes match the new camera position.
+    renderer->ResetCameraClippingRange();
+}
