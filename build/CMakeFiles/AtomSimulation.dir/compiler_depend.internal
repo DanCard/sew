@@ -202,24 +202,24 @@ AtomSimulation
  /usr/lib/x86_64-linux-gnu/libvtkverdict-9.3.so.9.3
  /usr/lib/x86_64-linux-gnu/libxml2.so
  /usr/lib/x86_64-linux-gnu/libz.so
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/ActorFactory.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/CreateParticles.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/Hud.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/InteractorStyle.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/Physics.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/RenderLoop.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/Rendering.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/SaveWindowGeometry.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/Tail.cpp.o
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/AtomSimulation.dir/main.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/ActorFactory.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/CreateParticles.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/Hud.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/InteractorStyle.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/Physics.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/RenderLoop.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/Rendering.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/SaveWindowGeometry.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/Tail.cpp.o
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/AtomSimulation.dir/main.cpp.o
 
 CMakeFiles/AtomSimulation.dir/ActorFactory.cpp.o
- /home/dcar/sew/rectangle-1005/ActorFactory.cpp
- /home/dcar/sew/rectangle-1005/ActorFactory.h
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/ActorFactory.cpp
+ /home/dcar/sew/lorentz-251013/ActorFactory.h
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -685,13 +685,13 @@ CMakeFiles/AtomSimulation.dir/ActorFactory.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/CreateParticles.cpp.o
- /home/dcar/sew/rectangle-1005/CreateParticles.cpp
- /home/dcar/sew/rectangle-1005/ActorFactory.h
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/CreateParticles.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/CreateParticles.cpp
+ /home/dcar/sew/lorentz-251013/ActorFactory.h
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/CreateParticles.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -1053,13 +1053,13 @@ CMakeFiles/AtomSimulation.dir/CreateParticles.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/Hud.cpp.o
- /home/dcar/sew/rectangle-1005/Hud.cpp
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/Hud.h
- /home/dcar/sew/rectangle-1005/InteractorStyle.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/Hud.cpp
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/Hud.h
+ /home/dcar/sew/lorentz-251013/InteractorStyle.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -1437,13 +1437,13 @@ CMakeFiles/AtomSimulation.dir/Hud.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/InteractorStyle.cpp.o
- /home/dcar/sew/rectangle-1005/InteractorStyle.cpp
- /home/dcar/sew/rectangle-1005/ActorFactory.h
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/InteractorStyle.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/InteractorStyle.cpp
+ /home/dcar/sew/lorentz-251013/ActorFactory.h
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/InteractorStyle.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -1820,12 +1820,12 @@ CMakeFiles/AtomSimulation.dir/InteractorStyle.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/Physics.cpp.o
- /home/dcar/sew/rectangle-1005/Physics.cpp
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/Physics.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/Physics.cpp
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/Physics.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -2209,15 +2209,15 @@ CMakeFiles/AtomSimulation.dir/Physics.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/RenderLoop.cpp.o
- /home/dcar/sew/rectangle-1005/RenderLoop.cpp
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/Hud.h
- /home/dcar/sew/rectangle-1005/Physics.h
- /home/dcar/sew/rectangle-1005/RenderLoop.h
- /home/dcar/sew/rectangle-1005/Rendering.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/RenderLoop.cpp
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/Hud.h
+ /home/dcar/sew/lorentz-251013/Physics.h
+ /home/dcar/sew/lorentz-251013/RenderLoop.h
+ /home/dcar/sew/lorentz-251013/Rendering.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -2596,17 +2596,17 @@ CMakeFiles/AtomSimulation.dir/RenderLoop.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/Rendering.cpp.o
- /home/dcar/sew/rectangle-1005/Rendering.cpp
- /home/dcar/sew/rectangle-1005/ActorFactory.h
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/Hud.h
- /home/dcar/sew/rectangle-1005/Physics.h
- /home/dcar/sew/rectangle-1005/RenderLoop.h
- /home/dcar/sew/rectangle-1005/Rendering.h
- /home/dcar/sew/rectangle-1005/Tail.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/Rendering.cpp
+ /home/dcar/sew/lorentz-251013/ActorFactory.h
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/Hud.h
+ /home/dcar/sew/lorentz-251013/Physics.h
+ /home/dcar/sew/lorentz-251013/RenderLoop.h
+ /home/dcar/sew/lorentz-251013/Rendering.h
+ /home/dcar/sew/lorentz-251013/Tail.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -3100,9 +3100,9 @@ CMakeFiles/AtomSimulation.dir/Rendering.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/SaveWindowGeometry.cpp.o
- /home/dcar/sew/rectangle-1005/SaveWindowGeometry.cpp
- /home/dcar/sew/rectangle-1005/SaveWindowGeometry.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/SaveWindowGeometry.cpp
+ /home/dcar/sew/lorentz-251013/SaveWindowGeometry.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -3413,13 +3413,13 @@ CMakeFiles/AtomSimulation.dir/SaveWindowGeometry.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/Tail.cpp.o
- /home/dcar/sew/rectangle-1005/Tail.cpp
- /home/dcar/sew/rectangle-1005/ActorFactory.h
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/Tail.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/Tail.cpp
+ /home/dcar/sew/lorentz-251013/ActorFactory.h
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/Tail.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h
@@ -3783,18 +3783,18 @@ CMakeFiles/AtomSimulation.dir/Tail.cpp.o
  /usr/lib/linux/uapi/x86/asm/types.h
 
 CMakeFiles/AtomSimulation.dir/main.cpp.o
- /home/dcar/sew/rectangle-1005/main.cpp
- /home/dcar/sew/rectangle-1005/Constants.h
- /home/dcar/sew/rectangle-1005/CreateParticles.h
- /home/dcar/sew/rectangle-1005/Hud.h
- /home/dcar/sew/rectangle-1005/InteractorStyle.h
- /home/dcar/sew/rectangle-1005/Physics.h
- /home/dcar/sew/rectangle-1005/RenderLoop.h
- /home/dcar/sew/rectangle-1005/Rendering.h
- /home/dcar/sew/rectangle-1005/SaveWindowGeometry.h
- /home/dcar/sew/rectangle-1005/Types.h
- /home/dcar/sew/rectangle-1005/Vector.h
- /home/dcar/sew/rectangle-1005/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
+ /home/dcar/sew/lorentz-251013/main.cpp
+ /home/dcar/sew/lorentz-251013/Constants.h
+ /home/dcar/sew/lorentz-251013/CreateParticles.h
+ /home/dcar/sew/lorentz-251013/Hud.h
+ /home/dcar/sew/lorentz-251013/InteractorStyle.h
+ /home/dcar/sew/lorentz-251013/Physics.h
+ /home/dcar/sew/lorentz-251013/RenderLoop.h
+ /home/dcar/sew/lorentz-251013/Rendering.h
+ /home/dcar/sew/lorentz-251013/SaveWindowGeometry.h
+ /home/dcar/sew/lorentz-251013/Types.h
+ /home/dcar/sew/lorentz-251013/Vector.h
+ /home/dcar/sew/lorentz-251013/build/CMakeFiles/vtkModuleAutoInit_8484de5f83d976e41b6db497923b147c.h
  /usr/include/alloca.h
  /usr/include/asm-generic/bitsperlong.h
  /usr/include/asm-generic/errno-base.h

@@ -34,17 +34,17 @@ struct Particle
     Vec3 pos{0, 0, 0};
     Vec3 vel{0, 0, 0};
     Vec3 total_force{0, 0, 0};
-    Vec3 e_force{0, 0, 0};
-    Vec3 m_force{0, 0, 0};
-    Vec3 e_force_from_elctrns{0, 0, 0};
-    Vec3 e_force_from_protons{0, 0, 0};
+    Vec3 e_force{0, 0, 0};              // Electric force.
+    Vec3 m_force{0, 0, 0};              // Magnetic force.
+    Vec3 e_force_from_elctrns{0, 0, 0}; // Only used for visualization / debug.  Doesn't affect the physics of the simulation.
+    Vec3 e_force_from_protons{0, 0, 0}; // Only used for visualization / debug.
     Vec3 e_force_log{0, 0, 0};
     Vec3 mag_force_log{0, 0, 0}; // Can't use the regular m_force because that one gets zero'd out during calcs.
                                  // This one only gets set with correct values, not zero'd.
                                  // If use direct one, then will often visualize zero vector or partial zero vector.
     Vec3 e_f_from_elctrns_for_vis{0, 0, 0};
     Vec3 e_f_from_protons_for_vis{0, 0, 0};
-#if ENABLE_LORENTZ_FORCE // Insignificant. Good to turn off to speed up calcs.
+#if ENABLE_LORENTZ_FORCE // Calcs speed up if turned off.
     Vec3 lorentz_f{0, 0, 0};
     Vec3 lorentz_f_log{0, 0, 0};
 #endif
@@ -85,6 +85,10 @@ struct Particle
     vtkSmartPointer<vtkTransform> magnetic_force_transform;
     vtkSmartPointer<vtkActor> magnetic_field_actor;
     vtkSmartPointer<vtkTransform> magnetic_field_transform;
+#if ENABLE_LORENTZ_FORCE
+    vtkSmartPointer<vtkActor> lorentz_force_actor;
+    vtkSmartPointer<vtkTransform> lorentz_force_transform;
+#endif
     Vec3 prev_m_force_for_log{0, 0, 0};
     double prev_m_force_mag = 0.0;
     Vec3 prev_m_force_monitor{0, 0, 0};

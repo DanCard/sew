@@ -51,14 +51,16 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.mass = (type == ELECTRON) ? M_ELECTRON : M_PROTON;
         p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
         p.frequency = (type == ELECTRON) ? F_ELECTRON : F_PROTON;
+        /*
         if (count == 1 && type == PROTON)
         {
             p.pos = {0, 0, 0};
         }
         else
         {
-            p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
-        }
+        */
+        p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
+        // }
         cout << "  i " << i << " " << p.pos;
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
         constexpr double ELECTRON_ACTOR_RADIUS = 0.005;
@@ -93,9 +95,15 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         constexpr Vec3 TOTAL_ELECTRIC_FORCE_COLOR{0.35, 0.95, 0.35};
         constexpr Vec3 TOTAL_FORCE_COLOR{0.95, 0.95, 0.95};
         constexpr Vec3 MAG_FORCE_COLOR{0.95, 0.85, 0.25};
+#if ENABLE_LORENTZ_FORCE
+        constexpr Vec3 LORENTZ_FORCE_COLOR{0.95, 0.55, 0.85};
+#endif
         ForceArrowComponents total_electric_arrow = createForceArrowActor(TOTAL_ELECTRIC_FORCE_COLOR);
         ForceArrowComponents total_arrow = createForceArrowActor(TOTAL_FORCE_COLOR);
         ForceArrowComponents mag_arrow = createForceArrowActor(MAG_FORCE_COLOR);
+#if ENABLE_LORENTZ_FORCE
+        ForceArrowComponents lorentz_arrow = createForceArrowActor(LORENTZ_FORCE_COLOR);
+#endif
         FieldLineComponents field_lines = createDipoleFieldActor(p.color);
         p.electron_force_actor = electron_arrow.actor;
         p.electron_force_transform = electron_arrow.transform;
@@ -109,12 +117,19 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.magnetic_force_transform = mag_arrow.transform;
         p.magnetic_field_actor = field_lines.actor;
         p.magnetic_field_transform = field_lines.transform;
+#if ENABLE_LORENTZ_FORCE
+        p.lorentz_force_actor = lorentz_arrow.actor;
+        p.lorentz_force_transform = lorentz_arrow.transform;
+#endif
         p.electron_force_actor->SetVisibility(false);
         p.proton_force_actor->SetVisibility(false);
         p.total_electric_force_actor->SetVisibility(false);
         p.total_force_actor->SetVisibility(false);
         p.magnetic_force_actor->SetVisibility(false);
         p.magnetic_field_actor->SetVisibility(false);
+#if ENABLE_LORENTZ_FORCE
+        p.lorentz_force_actor->SetVisibility(false);
+#endif
 
         p.base_magnet = (type == ELECTRON) ? BOHR_MAGNETON : NUCLEAR_MAGNETON;
         p.base_magnet = PARTICLE_MAGNETON;
