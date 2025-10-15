@@ -78,6 +78,42 @@ int KeyPressInteractorStyle::find_furthest_moving_away()
     return furthest_idx;
 }
 
+int KeyPressInteractorStyle::pickParticleUnderCursor()
+{
+    if (!this->context)
+        return -1;
+
+    vtkRenderer *renderer = this->GetCurrentRenderer();
+    vtkRenderWindowInteractor *iren = this->Interactor;
+    if (!renderer || !iren)
+        return -1;
+
+    int eventPos[2];
+    iren->GetEventPosition(eventPos);
+    vtkNew<vtkPropPicker> picker;
+    if (!picker->Pick(eventPos[0], eventPos[1], 0, renderer))
+        return -1;
+
+    vtkActor *pickedActor = picker->GetActor();
+    if (!pickedActor)
+        return -1;
+
+    return ReadParticleIndex(pickedActor);
+}
+
+void KeyPressInteractorStyle::flipMagneticDipole(Particle &particle) const
+{
+    Vec3 dir = particle.magnet_dir;
+    double mag_sq = magnitude_sq(dir);
+    if (!std::isfinite(mag_sq) || mag_sq < 1e-12)
+    {
+        dir = {0.0, 1.0, 0.0};
+        mag_sq = 1.0;
+    }
+    double inv_mag = 1.0 / std::sqrt(mag_sq);
+    particle.magnet_dir = (dir * inv_mag) * -1.0;
+}
+
 void KeyPressInteractorStyle::OnKeyPress()
 {
     constexpr double TIME_STEP_ADJUST_FACTOR = 1.5;
@@ -123,6 +159,23 @@ void KeyPressInteractorStyle::OnKeyPress()
             p.vel = {0.0, 0.0, 0.0};
             std::cout << "\n>>> VELOCITY ZEROED FOR FURTHEST PARTICLE " << furthest_idx
                       << " THAT WAS MOVING AWAY FROM ORIGIN .  Was: " << vel_mag << "\n"
+                      << std::flush;
+        }
+    }
+    else if (key == "m" && !this->Interactor->GetControlKey() && !this->Interactor->GetShiftKey())
+    {
+        int particle_idx = pickParticleUnderCursor();
+        if (particle_idx != -1)
+        {
+            Particle &p = context->particles[particle_idx];
+            flipMagneticDipole(p);
+            std::string label = (p.type == ELECTRON ? "E" : "P") + std::to_string(particle_idx);
+            std::cout << "\n>>> MAGNETIC DIPOLE FLIPPED FOR " << label << " <<<\n"
+                      << std::flush;
+        }
+        else
+        {
+            std::cout << "\n>>> No particle under cursor to flip magnetic dipole <<<\n"
                       << std::flush;
         }
     }

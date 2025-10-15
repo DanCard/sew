@@ -22,8 +22,9 @@
 
 constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
+// To do: Make this variable based on number of particles.
 constexpr double R0_POTENTIAL_WELL = 9e-14;    // Like mgh , height is based on the radius of the planet.
-constexpr double CLAMP_TOTAL_ENERGY = 1.1e-14; // Trial and error
+constexpr double CLAMP_TOTAL_ENERGY = 1.5e-14; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -172,19 +173,17 @@ namespace
         std::ostringstream oss;
         oss << "clamp "
             << (p.type == ELECTRON ? "E" : "P") << p.index
-            << std::scientific << std::setprecision(3)
+            << std::scientific << std::setprecision(2)
             << " totalE " << total_energy_before_clamp
             << " KE " << kinetic_energy
             << " PE " << potential_energy
             << " limit " << CLAMP_TOTAL_ENERGY
             << " dot(r,v_old) " << dot(p.pos, old_velocity)
             << std::defaultfloat
-            << " |v_old| " << magnitude(old_velocity)
-            << " |v_new| " << magnitude(p.vel)
+            << " v old " << magnitude(old_velocity) << " →" << old_velocity
+            << " v new " << magnitude(p.vel) << " →" << p.vel
             << enable_plain_vec_format
-            << " pos" << p.pos
-            << " v_old" << old_velocity
-            << " v_new" << p.vel
+            // << " pos" << p.pos
             << std::fixed
             << " steps " << ctx.n_time_steps.load()
             << "\n";
@@ -435,7 +434,7 @@ namespace
         p1.m_force -= magnetic_force_on_p2;
         p2.m_force += magnetic_force_on_p2;
         double mag_force = magnitude(magnetic_force_on_p2);
-        if (mag_force > 1e-2 && mag_force > e_force_scalar && e_force_scalar > 1e-2)
+        if (mag_force > 2e-2 && mag_force > e_force_scalar && e_force_scalar > 2e-2)
             logMagneticForceCalculation(ctx,
                                         p1,
                                         p2,
