@@ -11,6 +11,8 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <filesystem>
+#include <system_error>
 #include <sstream>
 #include <string>
 
@@ -45,8 +47,21 @@ namespace
     constexpr double MAG_FORCE_ABS_DELTA_THRESHOLD = 5e-13;      // Not used.  Was used when debugging huge magentic force.
     constexpr double MAG_FORCE_RELATIVE_CHANGE_THRESHOLD = 1e-5; // Not used.  Was used when debugging huge magentic force.
 
+    constexpr const char *PHYSICS_LOG_DIR = "logs";
+
+    void ensureLogDirectoryExists()
+    {
+        static bool initialized = false;
+        if (initialized)
+            return;
+        std::error_code ec;
+        std::filesystem::create_directories(PHYSICS_LOG_DIR, ec);
+        initialized = true;
+    }
+
     std::string makePhysicsLogFilename()
     {
+        ensureLogDirectoryExists();
         auto now = std::chrono::system_clock::now();
         std::time_t time_now = std::chrono::system_clock::to_time_t(now);
         std::tm tm_buf;
@@ -59,7 +74,8 @@ namespace
 #endif
         std::ostringstream oss;
         oss << "physics-" << std::put_time(tm_ptr, "%Y%m%d-%H%M%S") << ".log";
-        return oss.str();
+        std::filesystem::path log_path = std::filesystem::path(PHYSICS_LOG_DIR) / oss.str();
+        return log_path.string();
     }
 
     std::ofstream &physicsLogStream()
