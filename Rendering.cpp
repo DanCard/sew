@@ -215,12 +215,10 @@ void updateParticleActors(SimulationContext *ctx)
                               p.magnetic_force_actor,
                               p.magnetic_force_transform,
                               scaled_pos);
-#if ENABLE_LORENTZ_FORCE
         updateForceArrowActor(p.lorentz_f_log,
                               p.lorentz_force_actor,
                               p.lorentz_force_transform,
                               scaled_pos);
-#endif
 
         if (p.magnetic_field_actor && p.magnetic_field_transform)
         {
@@ -292,9 +290,7 @@ void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx)
         renderer->AddActor(p.total_force_actor);
         renderer->AddActor(p.magnetic_force_actor);
         renderer->AddActor(p.magnetic_field_actor);
-#if ENABLE_LORENTZ_FORCE
         renderer->AddActor(p.lorentz_force_actor);
-#endif
     }
     vtkNew<vtkAxesActor> axes;
     axes->SetTotalLength(8.0, 8.0, 8.0);

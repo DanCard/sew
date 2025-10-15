@@ -44,10 +44,8 @@ struct Particle
                                  // If use direct one, then will often visualize zero vector or partial zero vector.
     Vec3 e_f_from_elctrns_for_vis{0, 0, 0};
     Vec3 e_f_from_protons_for_vis{0, 0, 0};
-#if ENABLE_LORENTZ_FORCE // Calcs speed up if turned off.
     Vec3 lorentz_f{0, 0, 0};
     Vec3 lorentz_f_log{0, 0, 0};
-#endif
     double mass = 0.0;
     double charge = 0.0;
     double base_charge = 0.0; // p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
@@ -85,10 +83,8 @@ struct Particle
     vtkSmartPointer<vtkTransform> magnetic_force_transform;
     vtkSmartPointer<vtkActor> magnetic_field_actor;
     vtkSmartPointer<vtkTransform> magnetic_field_transform;
-#if ENABLE_LORENTZ_FORCE
     vtkSmartPointer<vtkActor> lorentz_force_actor;
     vtkSmartPointer<vtkTransform> lorentz_force_transform;
-#endif
     Vec3 prev_m_force_for_log{0, 0, 0};
     double prev_m_force_mag = 0.0;
     Vec3 prev_m_force_monitor{0, 0, 0};

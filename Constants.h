@@ -11,9 +11,7 @@ constexpr double BOHR_MAGNETON = 9.274e-24;    // J/T
 constexpr double PARTICLE_MAGNETON = 1e-24;    // J/T
 constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
 
-// Set to 1 to include Lorentz force calculations at compile time.
-// Can be overridden via compiler flags: -DENABLE_LORENTZ_FORCE=1
-#define ENABLE_LORENTZ_FORCE 1
+// Lorentz force calculations are always included in the simulation.
 constexpr double F_ELECTRON = 1.2356E20;                                                          // Hz
 constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);                                 // Hz
 constexpr double DEFAULT_TIME_STEP = 1e-30;                                                       // seconds

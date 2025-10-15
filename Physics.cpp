@@ -263,9 +263,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
                 // << "  mΔ " << std::setw(6) << delta_mag
                 ;
             // p.prev_m_force_mag = m_mag;
-#if ENABLE_LORENTZ_FORCE
             line << "  lor " << magnitude(p.lorentz_f_log);
-#endif
         }
 
         double vel_mag = magnitude(p.vel);
@@ -364,9 +362,7 @@ namespace
             p.m_force = {0, 0, 0};
             p.e_force_from_elctrns = {0, 0, 0};
             p.e_force_from_protons = {0, 0, 0};
-#if ENABLE_LORENTZ_FORCE // Insignificant. Good to turn off to speed up calcs.
             p.lorentz_f = {0, 0, 0};
-#endif
             last_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
             p.charge = p.base_charge * (1.0 + cos(last_phase));
             p.magnet_strength = p.base_magnet * (1.0 + cos(last_phase + PI));
@@ -443,7 +439,6 @@ namespace
                                         sim_time,
                                         e_force_scalar);
 
-#if ENABLE_LORENTZ_FORCE // Calcs speed up if turned off.
         double distance_mag_cubed = distance_mag * dist_mag_sq;
         {
             Vec3 term1_B1 = 3.0 * m1_dot_r * unit_dist_vec;
@@ -462,7 +457,6 @@ namespace
             Vec3 lorentz_f_on_p1 = p1.charge * cross(p1.vel, B_field_from_p2_at_p1);
             p1.lorentz_f = p1.lorentz_f + lorentz_f_on_p1;
         }
-#endif
 
         return dist_mag_sq;
     }
@@ -495,10 +489,8 @@ namespace
                 p.magnet_dir = desired_dir;
             }
         }
-#if ENABLE_LORENTZ_FORCE
         p.total_force += p.lorentz_f;
         p.lorentz_f_log = p.lorentz_f;
-#endif
         p.e_f_from_elctrns_for_vis = p.e_force_from_elctrns;
         p.e_f_from_protons_for_vis = p.e_force_from_protons;
         Vec3 accel = p.total_force / p.mass;
@@ -572,9 +564,7 @@ void physics_calc_thread(SimulationContext *ctx)
             p.m_force = {0, 0, 0};
             p.e_force_from_elctrns = {0, 0, 0};
             p.e_force_from_protons = {0, 0, 0};
-#if ENABLE_LORENTZ_FORCE // Insignificant. Good to turn off to speed up calcs.
             p.lorentz_f = {0, 0, 0};
-#endif
             current_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
             p.charge = p.base_charge * (1.0 + cos(current_phase));
             p.magnet_strength = p.base_magnet * (1.0 + cos(current_phase + PI));
