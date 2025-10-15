@@ -104,7 +104,7 @@ struct SimulationContext
     std::atomic<double> time_step_duration{DEFAULT_TIME_STEP};
     std::atomic<long> n_time_steps{0};          // Total number of time steps.  For logging and or debug.
     std::atomic<long> time_steps_this_frame{0}; // For logging and or debug.
-    std::atomic<long> magnetic_force_logs{0};   // Number of times we emitted detailed magnetic logging.
+    std::atomic<long> num_file_logs{0};         // Number of times we emitted detailed magnetic logging.
     std::atomic<bool> dynamic_logging_enabled{false};
     // Used when we want extra logging if particles are close
     std::atomic<double> min_particle_dist_sq{0.0};

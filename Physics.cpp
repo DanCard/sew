@@ -20,7 +20,8 @@
 
 constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
-constexpr double R0_POTENTIAL_WELL = 9e-14; // Like mgh , height is based on the radius of the planet.
+constexpr double R0_POTENTIAL_WELL = 9e-14;    // Like mgh , height is based on the radius of the planet.
+constexpr double CLAMP_TOTAL_ENERGY = 1.1e-14; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -107,7 +108,7 @@ namespace
                                      double sim_time,
                                      double e_force_scalar)
     {
-        ctx.magnetic_force_logs += 1; // Number of times we were invoked.  Just for logging / debug.
+        ctx.num_file_logs += 1; // Number of times invoked.  Just for logging / debug.
         std::ostringstream oss;
         oss
             << "" << p1.index << "," << p2.index << std::defaultfloat
@@ -140,6 +141,36 @@ namespace
             << " phase " << std::setw(12) << std::setprecision(10) << std::defaultfloat << std::showpoint << current_phase
             << " sim time" << std::setw(11) << std::scientific << std::setprecision(4) << sim_time
             << " steps" << std::setw(8) << ctx.n_time_steps
+            << "\n";
+        writePhysicsLog(oss.str());
+    }
+
+    void logEnergyClamp(SimulationContext &ctx,
+                        const Particle &p,
+                        double total_energy_before_clamp,
+                        double kinetic_energy,
+                        double potential_energy,
+                        const Vec3 &old_velocity)
+    {
+        ctx.num_file_logs += 1; // Number of times invoked.  Just for logging / debug.
+        std::ostringstream oss;
+        oss << "clamp "
+            << (p.type == ELECTRON ? "E" : "P") << p.index
+            << std::scientific << std::setprecision(3)
+            << " totalE " << total_energy_before_clamp
+            << " KE " << kinetic_energy
+            << " PE " << potential_energy
+            << " limit " << CLAMP_TOTAL_ENERGY
+            << " dot(r,v_old) " << dot(p.pos, old_velocity)
+            << std::defaultfloat
+            << " |v_old| " << magnitude(old_velocity)
+            << " |v_new| " << magnitude(p.vel)
+            << enable_plain_vec_format
+            << " pos" << p.pos
+            << " v_old" << old_velocity
+            << " v_new" << p.vel
+            << std::fixed
+            << " steps " << ctx.n_time_steps.load()
             << "\n";
         writePhysicsLog(oss.str());
     }
@@ -308,13 +339,13 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     log_stream << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
                << "  pe " << total_pe << "  total e " << total_energy;
     log_stream << "\t Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
-               << "  num detailed logs " << (ctx.magnetic_force_logs - prev_mag_force_logs);
+               << "  num detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
     {
         log_stream << "interval " << current_log_interval_ms << " ms";
     }
     log_stream << "\n";
-    prev_mag_force_logs = ctx.magnetic_force_logs;
+    prev_mag_force_logs = ctx.num_file_logs;
 
     std::cout << log_stream.str() << std::flush;
 }
@@ -416,14 +447,18 @@ namespace
         double distance_mag_cubed = distance_mag * dist_mag_sq;
         {
             Vec3 term1_B1 = 3.0 * m1_dot_r * unit_dist_vec;
-            Vec3 B_field_from_p1_at_p2 = (K_MAGNETIC / distance_mag_cubed) * (term1_B1 - magnet_1_vec);
+            Vec3 B_dipole_from_p1 = (K_MAGNETIC / distance_mag_cubed) * (term1_B1 - magnet_1_vec);
+            Vec3 biot_savart_p1 = (K_MAGNETIC * p1.charge / dist_mag_squared_safe) * cross(p1.vel, unit_dist_vec);
+            Vec3 B_field_from_p1_at_p2 = B_dipole_from_p1 + biot_savart_p1;
             Vec3 lorentz_f_on_p2 = p2.charge * cross(p2.vel, B_field_from_p1_at_p2);
             p2.lorentz_f = p2.lorentz_f + lorentz_f_on_p2;
         }
         {
             Vec3 unit_dist_vec_2_to_1 = -1.0 * unit_dist_vec;
             Vec3 term1_B2 = 3.0 * m2_dot_r * unit_dist_vec_2_to_1;
-            Vec3 B_field_from_p2_at_p1 = (K_MAGNETIC / distance_mag_cubed) * (term1_B2 - magnet_2_vec);
+            Vec3 B_dipole_from_p2 = (K_MAGNETIC / distance_mag_cubed) * (term1_B2 - magnet_2_vec);
+            Vec3 biot_savart_p2 = (K_MAGNETIC * p2.charge / dist_mag_squared_safe) * cross(p2.vel, unit_dist_vec_2_to_1);
+            Vec3 B_field_from_p2_at_p1 = B_dipole_from_p2 + biot_savart_p2;
             Vec3 lorentz_f_on_p1 = p1.charge * cross(p1.vel, B_field_from_p2_at_p1);
             p1.lorentz_f = p1.lorentz_f + lorentz_f_on_p1;
         }
@@ -433,7 +468,7 @@ namespace
     }
 
     // Also calc magnetic dipole direction
-    void calcEnergyForParticle(Particle &p, const SimulationContext &ctx, double dt)
+    void calcEnergyForParticle(Particle &p, SimulationContext &ctx, double dt)
     {
         constexpr double MAGNET_DIR_MIN_FORCE_SQ = 1e-28;      // Ignore tiny forces to avoid noise
         constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic force
@@ -443,7 +478,7 @@ namespace
         p.e_force_log = p.e_force;
         p.mag_force_log = p.m_force;
 
-        double m_force_mag_sq = magnitude_sq(p.m_force);
+        double m_force_mag_sq = magnitude_sq(p.m_force + p.lorentz_f);
         if (m_force_mag_sq > MAGNET_DIR_MIN_FORCE_SQ)
         {
             double inv_mag = 1.0 / std::sqrt(m_force_mag_sq);
@@ -483,14 +518,20 @@ namespace
 
                 if (dot(p.pos, p.vel) > 0.0)
                 {
-                    constexpr double CLAMP_TOTAL_ENERGY = 1.1e-14; // Trial and error
                     if (total_energy > CLAMP_TOTAL_ENERGY)
                     {
-                        Vec3 vel_unit_vec = normalize(p.vel);
+                        Vec3 old_velocity = p.vel;
+                        Vec3 vel_unit_vec = normalize(old_velocity);
                         double vel_scale_clamp = CLAMP_TOTAL_ENERGY / total_energy;
                         p.vel = vel_unit_vec * vel_scale_clamp;
                         p.clamped = true;
                         p.n_clamped += 1;
+                        logEnergyClamp(ctx,
+                                       p,
+                                       total_energy,
+                                       ke,
+                                       pe,
+                                       old_velocity);
                     }
                 }
             }

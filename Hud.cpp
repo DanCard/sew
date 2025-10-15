@@ -86,8 +86,8 @@ void updateUI(SimulationContext *ctx)
     ctx->steps_actor->SetInput(("Steps/Frame: " + std::to_string(steps)).c_str());
 
     static long prev_mag_logs = 0;
-    long mag_logs = ctx->magnetic_force_logs - prev_mag_logs;
-    prev_mag_logs = ctx->magnetic_force_logs;
+    long mag_logs = ctx->num_file_logs - prev_mag_logs;
+    prev_mag_logs = ctx->num_file_logs;
     if (ctx->perf_actor)
     {
         ctx->perf_actor->SetInput(("Mag Logs/Frame: " + std::to_string(mag_logs)).c_str());
