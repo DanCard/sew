@@ -63,6 +63,79 @@ namespace
     constexpr double MAG_FIELD_MIN_OPACITY = 0.18;
     constexpr double MAG_FIELD_MAX_OPACITY = 0.55;
 
+#if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
+    constexpr double MAGNET_DIR_MIN_FORCE_SQ = 1e-28;      // Ignore tiny forces to avoid noise
+    constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic force
+    constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30; // Guard against normalization of near-zero vectors
+    constexpr double MAGNET_DIR_MAX_DELTA_RAD = PI / 180.0;
+
+    Vec3 safeNormalize(const Vec3 &v, const Vec3 &fallback)
+    {
+        double mag_sq = magnitude_sq(v);
+        if (!std::isfinite(mag_sq) || mag_sq < 1e-24)
+            return fallback;
+        double inv_mag = 1.0 / std::sqrt(mag_sq);
+        return v * inv_mag;
+    }
+
+    Vec3 rotateTowards(const Vec3 &current, const Vec3 &target, double max_angle_rad)
+    {
+        double dot_val = std::clamp(dot(current, target), -1.0, 1.0);
+        double angle = std::acos(dot_val);
+        if (!std::isfinite(angle) || angle < 1e-8)
+            return target;
+        if (angle <= max_angle_rad)
+            return target;
+
+        Vec3 axis = cross(current, target);
+        double axis_mag = magnitude(axis);
+        if (axis_mag < 1e-10)
+        {
+            Vec3 reference = (std::abs(current[0]) < 0.9) ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
+            axis = cross(current, reference);
+            axis_mag = magnitude(axis);
+            if (axis_mag < 1e-10)
+            {
+                reference = {0.0, 0.0, 1.0};
+                axis = cross(current, reference);
+                axis_mag = magnitude(axis);
+                if (axis_mag < 1e-10)
+                    return target;
+            }
+        }
+        axis = axis / axis_mag;
+
+        double cos_step = std::cos(max_angle_rad);
+        double sin_step = std::sin(max_angle_rad);
+        Vec3 term1 = current * cos_step;
+        Vec3 term2 = cross(axis, current) * sin_step;
+        Vec3 term3 = axis * dot(axis, current) * (1.0 - cos_step);
+        Vec3 rotated = term1 + term2 + term3;
+        return safeNormalize(rotated, target);
+    }
+
+    void updateMagnetDirectionForRender(Particle &p)
+    {
+        Vec3 combined_force = p.mag_force_log + p.lorentz_f_log;
+        double force_mag_sq = magnitude_sq(combined_force);
+        if (!std::isfinite(force_mag_sq) || force_mag_sq <= MAGNET_DIR_MIN_FORCE_SQ)
+            return;
+
+        Vec3 default_axis{0.0, 1.0, 0.0};
+        Vec3 current_dir = safeNormalize(p.magnet_dir, default_axis);
+        Vec3 desired_dir = safeNormalize(combined_force, current_dir);
+        Vec3 blended_dir = current_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) + desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
+        double blended_mag_sq = magnitude_sq(blended_dir);
+        if (!std::isfinite(blended_mag_sq) || blended_mag_sq < MAGNET_DIR_MIN_BLEND_NORM_SQ)
+            blended_dir = desired_dir;
+        else
+            blended_dir = blended_dir / std::sqrt(blended_mag_sq);
+
+        Vec3 limited_dir = rotateTowards(current_dir, blended_dir, MAGNET_DIR_MAX_DELTA_RAD);
+        p.magnet_dir = limited_dir;
+    }
+#endif
+
     void updateForceArrowActor(const Vec3 &force,
                                vtkActor *actor,
                                vtkTransform *transform,
@@ -121,6 +194,9 @@ void updateParticleActors(SimulationContext *ctx)
     for (size_t i = 0; i < ctx->particles.size(); ++i)
     {
         auto &p = ctx->particles[i];
+#if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
+        updateMagnetDirectionForRender(p);
+#endif
         Vec3 scaled_pos = p.pos * VISUAL_SCALE_FACTOR;
         double charge_ratio = std::abs(p.charge) / (2.0 * E_CHARGE);
         constexpr double PARTICLE_MIN_SCALE = 0.2;

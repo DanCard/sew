@@ -12,6 +12,8 @@ constexpr double PARTICLE_MAGNETON = 1e-24;    // J/T
 constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
 
 // Lorentz force calculations are always included in the simulation.
+// Set to 0 if you need to compute magnetic dipole orientation in the physics thread instead of the render thread.
+#define CALCULATE_MAGNET_DIR_IN_RENDER_THREAD 1
 constexpr double F_ELECTRON = 1.2356E20;                                                          // Hz
 constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);                                 // Hz
 constexpr double DEFAULT_TIME_STEP = 1e-30;                                                       // seconds

@@ -480,13 +480,14 @@ namespace
     // Also calc magnetic dipole direction
     void calcEnergyForParticle(Particle &p, SimulationContext &ctx, double dt)
     {
-        constexpr double MAGNET_DIR_MIN_FORCE_SQ = 1e-28;      // Ignore tiny forces to avoid noise
-        constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic force
-        constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30; // Guard against normalization of near-zero vectors
-
         p.total_force = p.e_force + p.m_force;
         p.e_force_log = p.e_force;
         p.mag_force_log = p.m_force;
+
+#if !CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
+        constexpr double MAGNET_DIR_MIN_FORCE_SQ = 1e-28;      // Ignore tiny forces to avoid noise
+        constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic force
+        constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30; // Guard against normalization of near-zero vectors
 
         double m_force_mag_sq = magnitude_sq(p.m_force + p.lorentz_f);
         if (m_force_mag_sq > MAGNET_DIR_MIN_FORCE_SQ)
@@ -505,6 +506,7 @@ namespace
                 p.magnet_dir = desired_dir;
             }
         }
+#endif
         p.total_force += p.lorentz_f;
         p.lorentz_f_log = p.lorentz_f;
         p.e_f_from_elctrns_for_vis = p.e_force_from_elctrns;
