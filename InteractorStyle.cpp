@@ -18,26 +18,27 @@ void KeyPressInteractorStyle::SetHoverTextActor(vtkTextActor *actor) { this->Hov
 
 namespace
 {
-void printKeyboardShortcuts()
-{
-    std::ostringstream out;
-    out << "\n>>> Keyboard Shortcuts <<<\n"
-        << "  ?             : Print this list\n"
-        << "  Up / +        : Increase time-step duration\n"
-        << "  Down / -      : Decrease time-step duration\n"
-        << "  p             : Redirect furthest escaping particle toward origin\n"
-        << "  z             : Zero velocity of furthest escaping particle\n"
+    void printKeyboardShortcuts()
+    {
+        std::ostringstream out;
+        out << "\n>>> Keyboard Shortcuts <<<\n"
+            << "  ?             : Print this list\n"
+            << "  Up / +        : Increase time-step duration\n"
+            << "  Down / -      : Decrease time-step duration\n"
+            << "  p             : Redirect furthest escaping particle toward origin\n"
+            << "  z             : Zero velocity of furthest escaping particle\n"
         << "  m             : Flip magnetic dipole for particle under cursor\n"
-        << "  f             : Toggle source force arrows\n"
-        << "  l             : Toggle dynamic periodic logging\n"
-        << "  [             : Shorten log interval\n"
-        << "  ]             : Lengthen log interval\n"
-        << "  Home          : Reset camera to initial view\n"
-        << "  Ctrl+Shift+f  : Toggle force detail logging\n"
-        << "  Ctrl+Shift+c  : Toggle Coulomb detail logging\n"
-        << "  Ctrl+Shift+e  : Toggle energy detail logging\n";
-    std::cout << out.str() << std::flush;
-}
+        << "  Ctrl+r        : Redirect particle under cursor toward origin\n"
+            << "  f             : Toggle source force arrows\n"
+            << "  l             : Toggle dynamic periodic logging\n"
+            << "  [             : Shorten log interval\n"
+            << "  ]             : Lengthen log interval\n"
+            << "  Home          : Reset camera to initial view\n"
+            << "  Ctrl+Shift+f  : Toggle force detail logging\n"
+            << "  Ctrl+Shift+c  : Toggle Coulomb detail logging\n"
+            << "  Ctrl+Shift+e  : Toggle energy detail logging\n";
+        std::cout << out.str() << std::flush;
+    }
 } // namespace
 
 void KeyPressInteractorStyle::OnMouseMove()
@@ -144,7 +145,7 @@ void KeyPressInteractorStyle::flipMagneticDipole(Particle &particle) const
 
 void KeyPressInteractorStyle::OnKeyPress()
 {
-    constexpr double TIME_STEP_ADJUST_FACTOR = 1.5;
+    constexpr double TIME_STEP_ADJUST_FACTOR = 2;
     constexpr double LOG_INTERVAL_ADJUST_FACTOR = 1.25;
     constexpr double MIN_LOG_INTERVAL_MS = 200.0;
     constexpr double MAX_LOG_INTERVAL_MS = 120.0 * 1000.0;
@@ -280,12 +281,35 @@ void KeyPressInteractorStyle::OnKeyPress()
     {
         if (context->renderer)
         {
-            SetupCamera(context->renderer);
+            RestoreInitialCameraPose(context->renderer, *context);
             if (auto *render_window = context->renderer->GetRenderWindow())
             {
                 render_window->Render();
             }
             std::cout << "\n>>> CAMERA RESET TO INITIAL VIEW <<<\n"
+                      << std::flush;
+        }
+    }
+    else if (key == "r" && this->Interactor->GetControlKey() && !this->Interactor->GetShiftKey())
+    {
+        int particle_idx = pickParticleUnderCursor();
+        if (particle_idx != -1)
+        {
+            Particle &p = context->particles[particle_idx];
+            double speed = magnitude(p.vel);
+            Vec3 direction_to_origin = normalize(Vec3{0.0, 0.0, 0.0} - p.pos);
+            if (!std::isfinite(magnitude_sq(direction_to_origin)) || magnitude_sq(direction_to_origin) < 1e-20)
+            {
+                direction_to_origin = {0.0, 0.0, 0.0};
+            }
+            p.vel = direction_to_origin * speed;
+            std::string label = (p.type == ELECTRON ? "E" : "P") + std::to_string(particle_idx);
+            std::cout << "\n>>> PARTICLE " << label << " REDIRECTED TOWARD ORIGIN <<<\n"
+                      << std::flush;
+        }
+        else
+        {
+            std::cout << "\n>>> No particle under cursor to redirect <<<\n"
                       << std::flush;
         }
     }

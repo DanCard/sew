@@ -133,7 +133,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
     std::uniform_real_distribution<> phase_dist(0.0, 2.0 * PI);
     double random_pair_offset = 0.0;
     double spawn_radius = PARTICLE_BASE_RADIUS * std::cbrt(count);
-    // Theory doesn't work with measured nucleus.  Multiply by 100 to make theory work.
+    // Theory doesn't work with measured nucleus.  Multiply by xx to make theory work.
     spawn_radius = PROTON_NUCLEAR_RADIUS_R0 * std::cbrt(count) * 100;
     if (type == PROTON)
     {
@@ -145,7 +145,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
     }
     else
     {
-        spawn_radius *= 1.5;
+        spawn_radius *= 1.25;
     }
     std::vector<Vec3> proton_positions;
     if (type == PROTON)
@@ -154,7 +154,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
     }
     std::uniform_real_distribution<> pos_dist(-spawn_radius, spawn_radius);
 
-    std::cout << "type: " << ((type == ELECTRON) ? "Electron" : "Proton") << enable_plain_vec_format;
+    // std::cout << "type: " << ((type == ELECTRON) ? "Electron" : "Proton") << enable_plain_vec_format;
 
     for (int i = 0; i < count; ++i)
     {
@@ -182,7 +182,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
             p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
         }
         // }
-        std::cout << "  i " << i << " r=" << magnitude(p.pos) << " pos=" << p.pos << "\n";
+        std::cout << "  i " << i << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
         constexpr double ACTOR_RADIUS = 0.0075;
         double actor_radius = ACTOR_RADIUS;
@@ -243,8 +243,8 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.lorentz_force_actor->SetVisibility(false);
 
         p.base_magnet = (type == ELECTRON) ? BOHR_MAGNETON : NUCLEAR_MAGNETON;
-        p.base_magnet = PARTICLE_MAGNETON;
         p.base_magnet = BOHR_MAGNETON;
+        p.base_magnet = PARTICLE_MAGNETON;
         p.magnet_dir = {0.0, 1.0, 0.0};
 
         if (USE_HALF_WAVE_PHASE_OFFSETS)

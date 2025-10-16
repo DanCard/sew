@@ -431,15 +431,52 @@ void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx)
  *   operate in whatever coordinates the actors use; no additional conversion
  *   is required here.
  */
-void SetupCamera(vtkRenderer *renderer)
+void SetupCamera(vtkRenderer *renderer, SimulationContext &ctx)
 {
     // Fit the camera to all visible actors so the scene is fully in view.
     renderer->ResetCamera();
 
     // Nudge the camera closer for a tighter initial framing.
     constexpr double INITIAL_CAMERA_DOLLY = 16; // < 1.0 zooms out, > 1 zooms in.
-    renderer->GetActiveCamera()->Dolly(INITIAL_CAMERA_DOLLY);
+    vtkCamera *camera = renderer->GetActiveCamera();
+    if (camera)
+    {
+        camera->Dolly(INITIAL_CAMERA_DOLLY);
+    }
 
     // Ensure near/far clipping planes match the new camera position.
+    renderer->ResetCameraClippingRange();
+
+    if (camera)
+    {
+        double pos[3];
+        double focal[3];
+        double view_up[3];
+        camera->GetPosition(pos);
+        camera->GetFocalPoint(focal);
+        camera->GetViewUp(view_up);
+        ctx.initial_camera_position = {pos[0], pos[1], pos[2]};
+        ctx.initial_camera_focal_point = {focal[0], focal[1], focal[2]};
+        ctx.initial_camera_view_up = {view_up[0], view_up[1], view_up[2]};
+        ctx.has_initial_camera_pose = true;
+    }
+}
+
+void RestoreInitialCameraPose(vtkRenderer *renderer, const SimulationContext &ctx)
+{
+    if (!renderer || !ctx.has_initial_camera_pose)
+    {
+        return;
+    }
+
+    vtkCamera *camera = renderer->GetActiveCamera();
+    if (!camera)
+    {
+        return;
+    }
+
+    camera->SetPosition(ctx.initial_camera_position[0], ctx.initial_camera_position[1], ctx.initial_camera_position[2]);
+    camera->SetFocalPoint(ctx.initial_camera_focal_point[0], ctx.initial_camera_focal_point[1], ctx.initial_camera_focal_point[2]);
+    camera->SetViewUp(ctx.initial_camera_view_up[0], ctx.initial_camera_view_up[1], ctx.initial_camera_view_up[2]);
     renderer->ResetCameraClippingRange();
 }

@@ -73,7 +73,7 @@ int main(int argc, char *argv[])
 
     SetupScene(renderer, g_ctx);
     SetupUI(renderer, interactor, g_ctx);
-    SetupCamera(renderer);
+    SetupCamera(renderer, g_ctx);
 
     g_ctx.start_time = std::chrono::steady_clock::now();
     std::thread sim_thread(physics_calc_thread, &g_ctx);

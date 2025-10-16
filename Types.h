@@ -120,6 +120,10 @@ struct SimulationContext
     vtkTextActor *controls_actor = nullptr;
     vtkTextActor *perf_actor = nullptr;
     vtkTimerLog *timer_log = nullptr;
+    bool has_initial_camera_pose = false;
+    Vec3 initial_camera_position{0.0, 0.0, 0.0};
+    Vec3 initial_camera_focal_point{0.0, 0.0, 0.0};
+    Vec3 initial_camera_view_up{0.0, 1.0, 0.0};
     std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::time_point{};
     std::chrono::steady_clock::time_point last_fps_update_time;
     int frame_count = 0;

@@ -336,7 +336,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         double vel_mag = magnitude(p.vel);
         double pos_mag = magnitude(p.pos);
         line << std::setprecision(2) << std::scientific
-             << "  pos " << format_exp(pos_mag)
+             << "  pos " << format_exp(pos_mag) << std::setprecision(2)
              << "  Vel " << format_exp(vel_mag);
 
         if (log_energy_details)
@@ -387,8 +387,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         const auto &nearest_p = ctx.particles[nearest_idx];
         std::string nearest_label = (nearest_p.type == ELECTRON ? "E" : "P") + std::to_string(nearest_idx);
         line << "  Near " << format_exp(nearest_dist) << " to " << nearest_label;
-        line << " " << (dot(p.pos, p.vel) < 0 ? "-" : "+")
-             << (i == highest_ke_idx ? " *" : "") << "\n";
+        auto angle = dot(p.pos, p.vel);
+        line << " ∠" << std::setprecision(0) << std::setw(6) << angle;
+        // line << " " << (angle < 0 ? "-" : "+")
+        line << (i == highest_ke_idx ? " *" : "") << "\n";
 
         std::string particle_line = line.str();
         log_stream << particle_line << std::flush;
@@ -404,7 +406,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     static int prev_mag_force_logs = 0;
     double elapsed_seconds = std::chrono::duration<double>(now - ctx.start_time).count();
     log_stream << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
-               << "  pe " << total_pe << "  total e " << total_energy;
+               << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
     log_stream << "\t Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
                << "  num detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)

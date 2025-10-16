@@ -22,4 +22,5 @@ void updateParticleActors(SimulationContext* ctx);
 
 // Scene setup
 void SetupScene(vtkRenderer* renderer, const SimulationContext& ctx);
-void SetupCamera(vtkRenderer* renderer);
+void SetupCamera(vtkRenderer* renderer, SimulationContext& ctx);
+void RestoreInitialCameraPose(vtkRenderer* renderer, const SimulationContext& ctx);
