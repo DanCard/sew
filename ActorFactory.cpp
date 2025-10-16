@@ -20,8 +20,10 @@
 #include <vtkProperty.h>
 #include <vtkSphereSource.h>
 #include <vtkTransform.h>
+#include <vtkTransformPolyDataFilter.h>
 #include <vtkTubeFilter.h>
 #include <vtkVertex.h>
+#include <vtkConeSource.h>
 
 #include <random>
 #include <cmath>
@@ -65,6 +67,12 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig &cfg)
     vtkNew<vtkParametricFunctionSource> parametric_src;
     vtkNew<vtkCylinderSource> cylinder;
     vtkNew<vtkSuperquadricSource> superquadric;
+    vtkNew<vtkArrowSource> arrow_source;
+    vtkNew<vtkTransform> arrow_center_transform;
+    vtkNew<vtkTransformPolyDataFilter> arrow_center_filter;
+    vtkNew<vtkTransform> arrow_orient_transform;
+    vtkNew<vtkTransformPolyDataFilter> arrow_orient_filter;
+    vtkNew<vtkConeSource> cone_source;
 
     switch (cfg.geometry)
     {
@@ -102,6 +110,39 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig &cfg)
         superquadric->SetPhiResolution(24);
         geometry_port = superquadric->GetOutputPort();
         break;
+    case RenderConfig::Geometry::Arrow:
+        arrow_source->SetTipLength(0.35);
+        arrow_source->SetTipRadius(0.12);
+        arrow_source->SetShaftRadius(0.035);
+        arrow_source->SetTipResolution(32);
+        arrow_source->SetShaftResolution(24);
+
+        arrow_center_transform->Identity();
+        arrow_center_transform->Translate(-0.5, 0.0, 0.0);
+        arrow_center_filter->SetInputConnection(arrow_source->GetOutputPort());
+        arrow_center_filter->SetTransform(arrow_center_transform);
+
+        arrow_orient_transform->Identity();
+        arrow_orient_transform->RotateY(-90.0);
+        arrow_orient_transform->Scale(cfg.radius * 1.4, cfg.radius * 1.4, cfg.radius * 3.8);
+
+        arrow_orient_filter->SetInputConnection(arrow_center_filter->GetOutputPort());
+        arrow_orient_filter->SetTransform(arrow_orient_transform);
+        arrow_orient_filter->Update();
+
+        geometry_port = arrow_orient_filter->GetOutputPort();
+        break;
+    case RenderConfig::Geometry::Cone:
+    {
+        double cone_height = cfg.radius * 1.5;
+        cone_source->SetRadius(cfg.radius * 0.6);
+        cone_source->SetHeight(cone_height);
+        cone_source->SetResolution(48);
+        cone_source->SetDirection(0.0, 0.0, 1.0);
+        cone_source->SetCenter(0.0, 0.0, cone_height * 0.25);
+        geometry_port = cone_source->GetOutputPort();
+        break;
+    }
     }
 
     vtkNew<vtkPolyDataMapper> high_lod_mapper;
@@ -151,7 +192,10 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig &cfg)
 
     vtkNew<vtkLODActor> lod_actor;
     lod_actor->AddLODMapper(high_lod_mapper);
-    lod_actor->AddLODMapper(low_lod_mapper);
+    if (cfg.geometry != RenderConfig::Geometry::Arrow)
+    {
+        lod_actor->AddLODMapper(low_lod_mapper);
+    }
     lod_actor->GetProperty()->SetColor(cfg.baseColor[0], cfg.baseColor[1], cfg.baseColor[2]);
     lod_actor->GetProperty()->SetOpacity(1.0);
     constexpr double LOD_POINT_SIZE_MULTIPLIER = 100.0;
@@ -166,10 +210,10 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig &cfg)
 }
 
 vtkSmartPointer<vtkLODActor> createParticleActor(const Vec3 &color_rgb,
-                                                double radius,
-                                                const Vec3 &split_dir,
-                                                bool two_tone,
-                                                RenderConfig::Geometry geometry)
+                                                 double radius,
+                                                 const Vec3 &split_dir,
+                                                 bool two_tone,
+                                                 RenderConfig::Geometry geometry)
 {
     RenderConfig cfg;
     cfg.baseColor = color_rgb;

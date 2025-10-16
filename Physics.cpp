@@ -15,6 +15,7 @@
 #include <system_error>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -23,8 +24,8 @@
 constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
 // To do: Make this variable based on number of particles.
-constexpr double R0_POTENTIAL_WELL = 9e-14;    // Like mgh , height is based on the radius of the planet.
-constexpr double CLAMP_TOTAL_ENERGY = 1.5e-14; // Trial and error
+constexpr double R0_POTENTIAL_WELL = 9e-14;     // Like mgh , height is based on the radius of the planet.
+constexpr double CLAMP_TOTAL_ENERGY = 1.25e-14; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -92,6 +93,57 @@ namespace
         if (!stream.is_open())
             return;
         stream << text;
+        stream.flush();
+    }
+
+    const std::filesystem::path &particleLogBaseDir()
+    {
+        static const std::filesystem::path dir = []()
+        {
+            ensureLogDirectoryExists();
+            std::filesystem::path particle_dir = std::filesystem::path(PHYSICS_LOG_DIR) / "particles";
+            std::error_code ec;
+            std::filesystem::create_directories(particle_dir, ec);
+            return particle_dir;
+        }();
+        return dir;
+    }
+
+    std::ofstream &particleLogStream(const Particle &particle)
+    {
+        static std::vector<std::ofstream> streams;
+        static std::vector<bool> stream_initialized;
+
+        const std::size_t idx = static_cast<std::size_t>(particle.index);
+        if (idx >= streams.size())
+        {
+            streams.resize(idx + 1);
+            stream_initialized.resize(idx + 1, false);
+        }
+
+        if (!stream_initialized[idx]) // || !streams[idx].is_open())
+        {
+            std::filesystem::path file_path = particleLogBaseDir();
+            file_path /= (std::string(particle.type == ELECTRON ? "e" : "p") + std::to_string(particle.index) + ".log");
+            // if (streams[idx].is_open())
+            // {
+            //     streams[idx].close();
+            // }
+            streams[idx].open(file_path, std::ios::out | std::ios::app);
+            stream_initialized[idx] = true;
+        }
+
+        return streams[idx];
+    }
+
+    void appendParticleLog(const Particle &particle, const std::string &line)
+    {
+        std::ofstream &stream = particleLogStream(particle);
+        if (!stream.is_open())
+        {
+            return;
+        }
+        stream << line;
         stream.flush();
     }
 
@@ -338,7 +390,9 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         line << " " << (dot(p.pos, p.vel) < 0 ? "-" : "+")
              << (i == highest_ke_idx ? " *" : "") << "\n";
 
-        log_stream << line.str();
+        std::string particle_line = line.str();
+        log_stream << particle_line << std::flush;
+        appendParticleLog(p, particle_line);
 
         p.clamped = false;
         p.n_clamped = 0;

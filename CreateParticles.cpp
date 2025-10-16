@@ -2,7 +2,13 @@
 #include "ActorFactory.h"
 #include "Constants.h"
 
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
 #include <random>
+#include <sstream>
+#include <vector>
 #include <vtkTransform.h>
 
 enum ColorBias
@@ -28,19 +34,127 @@ static Vec3 createBiasedRandomColor(ColorBias bias)
     }
 }
 
+static std::vector<Vec3> generateProtonPositions(int count, double target_radius)
+{
+    std::vector<Vec3> positions;
+    if (count <= 0)
+    {
+        return positions;
+    }
+
+    if (count == 1)
+    {
+        positions.emplace_back(Vec3{0.0, 0.0, 0.0});
+        return positions;
+    }
+
+    positions.reserve(static_cast<std::size_t>(count));
+    const double GOLDEN_ANGLE = PI * (3.0 - std::sqrt(5.0));
+    const double offset = 2.0 / static_cast<double>(count);
+    for (int i = 0; i < count; ++i)
+    {
+        double y = ((static_cast<double>(i) * offset) - 1.0) + offset * 0.5;
+        double r = std::sqrt(std::max(0.0, 1.0 - y * y));
+        double phi = GOLDEN_ANGLE * static_cast<double>(i);
+        double x = std::cos(phi) * r;
+        double z = std::sin(phi) * r;
+        Vec3 dir = {x, y, z};
+        double mag = magnitude(dir);
+        if (mag == 0.0)
+        {
+            dir = {1.0, 0.0, 0.0};
+        }
+        else
+        {
+            dir = dir / mag;
+        }
+        positions.emplace_back(dir);
+    }
+
+    std::vector<Vec3> forces(static_cast<std::size_t>(count), Vec3{0.0, 0.0, 0.0});
+    constexpr int RELAX_ITERS = 200;
+    constexpr double STEP = 0.2;
+    constexpr double MIN_DISTANCE_SQ = 1e-4;
+
+    for (int iter = 0; iter < RELAX_ITERS; ++iter)
+    {
+        for (auto &force : forces)
+        {
+            force = Vec3{0.0, 0.0, 0.0};
+        }
+
+        for (int i = 0; i < count; ++i)
+        {
+            for (int j = i + 1; j < count; ++j)
+            {
+                Vec3 diff = positions[i] - positions[j];
+                double dist_sq = magnitude_sq(diff);
+                dist_sq = std::max(dist_sq, MIN_DISTANCE_SQ);
+                double dist = std::sqrt(dist_sq);
+                Vec3 repulse = diff / (dist_sq * dist);
+                forces[static_cast<std::size_t>(i)] += repulse;
+                forces[static_cast<std::size_t>(j)] -= repulse;
+            }
+        }
+
+        double max_move_sq = 0.0;
+        for (int i = 0; i < count; ++i)
+        {
+            Vec3 delta = forces[static_cast<std::size_t>(i)] * STEP;
+            positions[static_cast<std::size_t>(i)] += delta;
+            double mag = magnitude(positions[static_cast<std::size_t>(i)]);
+            if (mag == 0.0)
+            {
+                positions[static_cast<std::size_t>(i)] = Vec3{1.0, 0.0, 0.0};
+                mag = 1.0;
+            }
+            positions[static_cast<std::size_t>(i)] = positions[static_cast<std::size_t>(i)] / mag;
+            max_move_sq = std::max(max_move_sq, magnitude_sq(delta));
+        }
+
+        if (max_move_sq < 1e-6)
+        {
+            break;
+        }
+    }
+
+    for (auto &pos : positions)
+    {
+        pos = pos * target_radius;
+    }
+
+    return positions;
+}
+
 static void createParticles(SimulationContext &ctx, int count, ParticleType type, std::mt19937 &gen, int index)
 {
     constexpr double PARTICLE_BASE_RADIUS = 1e-13;
+    constexpr double PROTON_NUCLEAR_RADIUS_R0 = 1.2e-15; // R ≈ R0 * A^(1/3) for nuclei
     std::uniform_real_distribution<> phase_dist(0.0, 2.0 * PI);
     double random_pair_offset = 0.0;
     double spawn_radius = PARTICLE_BASE_RADIUS * std::cbrt(count);
-    if (type == ELECTRON)
+    // Theory doesn't work with measured nucleus.  Multiply by 100 to make theory work.
+    spawn_radius = PROTON_NUCLEAR_RADIUS_R0 * std::cbrt(count) * 100;
+    if (type == PROTON)
     {
-        spawn_radius *= 2;
+        std::ostringstream log;
+        log << std::scientific << std::setprecision(2)
+            << "  proton spawn radius target=" << spawn_radius
+            << " count=" << count << "\n";
+        std::cout << log.str();
+    }
+    else
+    {
+        spawn_radius *= 1.5;
+    }
+    std::vector<Vec3> proton_positions;
+    if (type == PROTON)
+    {
+        proton_positions = generateProtonPositions(count, spawn_radius);
     }
     std::uniform_real_distribution<> pos_dist(-spawn_radius, spawn_radius);
 
-    cout << "  type: " << type << enable_plain_vec_format;
+    std::cout << "type: " << ((type == ELECTRON) ? "Electron" : "Proton") << enable_plain_vec_format;
 
     for (int i = 0; i < count; ++i)
     {
@@ -59,15 +173,21 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         else
         {
         */
-        p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
+        if (type == PROTON)
+        {
+            p.pos = proton_positions[static_cast<std::size_t>(i)];
+        }
+        else
+        {
+            p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
+        }
         // }
-        cout << "  i " << i << " " << p.pos;
+        std::cout << "  i " << i << " r=" << magnitude(p.pos) << " pos=" << p.pos << "\n";
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
-        constexpr double ELECTRON_ACTOR_RADIUS = 0.005;
-        constexpr double PROTON_ACTOR_RADIUS = ELECTRON_ACTOR_RADIUS * 0.5;
-        double actor_radius = (type == ELECTRON) ? ELECTRON_ACTOR_RADIUS : PROTON_ACTOR_RADIUS;
+        constexpr double ACTOR_RADIUS = 0.0075;
+        double actor_radius = ACTOR_RADIUS;
         bool two_tone = false;
-        RenderConfig::Geometry geo = (type == PROTON) ? RenderConfig::Geometry::Superquadric : RenderConfig::Geometry::Torus;
+        RenderConfig::Geometry geo = (type == PROTON) ? RenderConfig::Geometry::Cone : RenderConfig::Geometry::Arrow;
         p.actor = createParticleActor(p.color, actor_radius, Vec3{0.0, 1.0, 0.0}, two_tone, geo);
         TagParticleIndex(p.actor, static_cast<int>(ctx.particles.size() - 1));
         p.actor_transform = vtkSmartPointer<vtkTransform>::New();
@@ -77,15 +197,14 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.actor->SetPosition(0.0, 0.0, 0.0);
         p.actor->SetScale(1.0, 1.0, 1.0);
         p.align_actor_with_magnet = true;
-        if (type == ELECTRON)
+        if (type == PROTON)
         {
-            // Widen the torus in the dipole plane so an aligned electron still reads as a ring.
-            p.actor_local_scale = {1.1, 1.1, 1.0};
+            // Slightly elongate cones so tip emphasizes outward dipole direction.
+            p.actor_local_scale = {1.0, 1.0, 1.2};
         }
         else
         {
-            // Stretch the proton superquadric along the dipole axis to give it a distinct prolate profile.
-            p.actor_local_scale = {0.9, 0.9, 1.3};
+            p.actor_local_scale = {1.0, 1.0, 1.0};
         }
 
         constexpr Vec3 ELECTRON_FORCE_COLOR{0.95, 0.35, 0.35};
@@ -132,7 +251,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         {
             p.phase_offset = random_pair_offset;
             random_pair_offset += PI;
-            cout << "  offset: " << p.phase_offset;
+            std::cout << "  offset: " << p.phase_offset;
         }
         else if (i % 2 == 0)
         {
@@ -144,7 +263,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
             p.phase_offset = random_pair_offset + PI;
         }
     }
-    cout << "\n";
+    std::cout << "\n";
 }
 
 void initializeParticles(SimulationContext &ctx, int num_electrons)

@@ -1,16 +1,44 @@
 #include "InteractorStyle.h"
 #include "ActorFactory.h"
+#include "Rendering.h"
 
 #include <vtkObjectFactory.h>
 #include <vtkPropPicker.h>
 #include <vtkRenderer.h>
+#include <vtkRenderWindow.h>
 #include <vtkRenderWindowInteractor.h>
 #include <vtkTextActor.h>
+
+#include <sstream>
 
 vtkStandardNewMacro(KeyPressInteractorStyle);
 
 void KeyPressInteractorStyle::SetContext(SimulationContext *ctx) { this->context = ctx; }
 void KeyPressInteractorStyle::SetHoverTextActor(vtkTextActor *actor) { this->HoverTextActor = actor; }
+
+namespace
+{
+void printKeyboardShortcuts()
+{
+    std::ostringstream out;
+    out << "\n>>> Keyboard Shortcuts <<<\n"
+        << "  ?             : Print this list\n"
+        << "  Up / +        : Increase time-step duration\n"
+        << "  Down / -      : Decrease time-step duration\n"
+        << "  p             : Redirect furthest escaping particle toward origin\n"
+        << "  z             : Zero velocity of furthest escaping particle\n"
+        << "  m             : Flip magnetic dipole for particle under cursor\n"
+        << "  f             : Toggle source force arrows\n"
+        << "  l             : Toggle dynamic periodic logging\n"
+        << "  [             : Shorten log interval\n"
+        << "  ]             : Lengthen log interval\n"
+        << "  Home          : Reset camera to initial view\n"
+        << "  Ctrl+Shift+f  : Toggle force detail logging\n"
+        << "  Ctrl+Shift+c  : Toggle Coulomb detail logging\n"
+        << "  Ctrl+Shift+e  : Toggle energy detail logging\n";
+    std::cout << out.str() << std::flush;
+}
+} // namespace
 
 void KeyPressInteractorStyle::OnMouseMove()
 {
@@ -247,6 +275,23 @@ void KeyPressInteractorStyle::OnKeyPress()
         context->log_energy_details = enabled;
         std::cout << "\n>>> ENERGY DETAIL LOGGING " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n"
                   << std::flush;
+    }
+    else if (key == "Home")
+    {
+        if (context->renderer)
+        {
+            SetupCamera(context->renderer);
+            if (auto *render_window = context->renderer->GetRenderWindow())
+            {
+                render_window->Render();
+            }
+            std::cout << "\n>>> CAMERA RESET TO INITIAL VIEW <<<\n"
+                      << std::flush;
+        }
+    }
+    else if (key == "question" || (key == "slash" && this->Interactor->GetShiftKey()))
+    {
+        printKeyboardShortcuts();
     }
     vtkInteractorStyleTrackballCamera::OnKeyPress();
 }

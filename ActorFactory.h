@@ -17,7 +17,9 @@ struct RenderConfig {
         Sphere,
         Torus,
         Cylinder,
-        Superquadric
+        Superquadric,
+        Arrow,
+        Cone
     } geometry = Geometry::Sphere;
 };
 
