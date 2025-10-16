@@ -247,6 +247,8 @@ namespace
 // Invoked from RenderLoop.cpp every 10? seconds.
 void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 {
+    static int n_logs = 0;
+    n_logs += 1;
     double total_energy = 0.0;
     double total_ke = 0.0;
     double total_pe = 0.0;
@@ -389,8 +391,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         line << "  Near " << format_exp(nearest_dist) << " to " << nearest_label;
         auto angle = dot(p.pos, p.vel);
         line << " ∠" << std::setprecision(0) << std::setw(6) << angle;
+        line << " n" << std::setw(4) << n_logs;
         // line << " " << (angle < 0 ? "-" : "+")
-        line << (i == highest_ke_idx ? " *" : "") << "\n";
+        line
+            << (i == highest_ke_idx ? " *" : "") << "\n";
 
         std::string particle_line = line.str();
         log_stream << particle_line << std::flush;
@@ -408,6 +412,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     log_stream << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
                << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
     log_stream << "\t Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
+               << " n" << std::setw(4) << n_logs
                << "  num detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
     {
@@ -416,7 +421,9 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     log_stream << "\n";
     prev_mag_force_logs = ctx.num_file_logs;
 
-    std::cout << log_stream.str() << std::flush;
+    const std::string log_text = log_stream.str();
+    writePhysicsLog(log_text);
+    std::cout << log_text << std::flush;
 }
 
 namespace
