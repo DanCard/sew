@@ -31,7 +31,7 @@ constexpr double CLAMP_TOTAL_ENERGY = 1.25e-14; // Trial and error
 static std::string format_exp(double val)
 {
     std::ostringstream oss;
-    oss << std::scientific << std::setprecision(1) << val;
+    oss << std::scientific << val;
     std::string str = oss.str();
     size_t e_pos = str.find('e');
     if (e_pos != std::string::npos && e_pos + 2 < str.length())
@@ -337,9 +337,9 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         double vel_mag = magnitude(p.vel);
         double pos_mag = magnitude(p.pos);
-        line << std::setprecision(2) << std::scientific
-             << "  pos " << format_exp(pos_mag) << std::setprecision(2)
-             << "  Vel " << format_exp(vel_mag);
+        line << std::scientific
+             << "  r " << std::setprecision(2) << pos_mag
+             << "  Vel " << std::setprecision(2) << format_exp(vel_mag);
 
         if (log_energy_details)
         {

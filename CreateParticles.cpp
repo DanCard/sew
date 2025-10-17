@@ -184,7 +184,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         // }
         std::cout << "  i " << i << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
-        constexpr double ACTOR_RADIUS = 0.0075;
+        constexpr double ACTOR_RADIUS = 0.0095;
         double actor_radius = ACTOR_RADIUS;
         bool two_tone = false;
         RenderConfig::Geometry geo = (type == PROTON) ? RenderConfig::Geometry::Cone : RenderConfig::Geometry::Arrow;
@@ -199,8 +199,8 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.align_actor_with_magnet = true;
         if (type == PROTON)
         {
-            // Slightly elongate cones so tip emphasizes outward dipole direction.
-            p.actor_local_scale = {1.0, 1.0, 1.2};
+            // Keep cones modestly elongated while capping overall size.
+            p.actor_local_scale = {1.0, 1.0, 1.1};
         }
         else
         {

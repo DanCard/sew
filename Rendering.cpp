@@ -199,8 +199,8 @@ void updateParticleActors(SimulationContext *ctx)
 #endif
         Vec3 scaled_pos = p.pos * VISUAL_SCALE_FACTOR;
         double charge_ratio = std::abs(p.charge) / (2.0 * E_CHARGE);
-        constexpr double PARTICLE_MIN_SCALE = 0.2;
-        constexpr double PARTICLE_MAX_SCALE_FACTOR = 3.9;
+        constexpr double PARTICLE_MIN_SCALE = 0.25;
+        constexpr double PARTICLE_MAX_SCALE_FACTOR = 2.4;
         double scale = PARTICLE_MIN_SCALE + PARTICLE_MAX_SCALE_FACTOR * charge_ratio;
         if (p.actor_transform)
         {

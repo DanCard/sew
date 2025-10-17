@@ -16,10 +16,10 @@ constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
 #define CALCULATE_MAGNET_DIR_IN_RENDER_THREAD 1
 constexpr double F_ELECTRON = 1.2356E20;                                                          // Hz
 constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);                                 // Hz
-constexpr double DEFAULT_TIME_STEP = 1e-30;                                                       // seconds
+constexpr double DEFAULT_TIME_STEP = 1e-28;                                                       // seconds
 constexpr double EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ = 1e-25;                                    // m^2
 constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ * 64.0; // m^2
 
 constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true; // When true, seed particle phases at 0 or π instead of any value.
 
-constexpr int DEFAULT_LOG_INTERVAL_MS = 10 * 1000.0;
+constexpr int DEFAULT_LOG_INTERVAL_MS = 8 * 1000.0;
