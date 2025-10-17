@@ -8,7 +8,7 @@ constexpr double K_COULOMB = 8.98755179e9;
 constexpr double PI = 3.14159265358979323846;
 constexpr double K_MAGNETIC = 1e-7;            // mu_0 / (4 * PI)
 constexpr double BOHR_MAGNETON = 9.274e-24;    // J/T
-constexpr double PARTICLE_MAGNETON = 2e-24;    // J/T
+constexpr double PARTICLE_MAGNETON = 3e-24;    // J/T
 constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
 
 // Lorentz force calculations are always included in the simulation.
@@ -22,4 +22,4 @@ constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = EXTRA_LOGGING_PROXIMITY_THR
 
 constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true; // When true, seed particle phases at 0 or π instead of any value.
 
-constexpr int DEFAULT_LOG_INTERVAL_MS = 8 * 1000.0;
+constexpr int DEFAULT_LOG_INTERVAL_MS = 7 * 1000.0;

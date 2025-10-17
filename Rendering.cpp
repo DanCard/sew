@@ -36,8 +36,13 @@
 #include "ActorFactory.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <mutex>
 #include <random>
 #include <sstream>
 
@@ -60,15 +65,39 @@ namespace
     constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-4;
     constexpr double MAG_FIELD_MIN_SCALE_FACTOR = 0.45;
     constexpr double MAG_FIELD_MAX_SCALE_FACTOR = 0.95;
-    constexpr double MAG_FIELD_MIN_OPACITY = 0.18;
-    constexpr double MAG_FIELD_MAX_OPACITY = 0.55;
+    constexpr double MAG_FIELD_MIN_OPACITY = 0.35;
+    constexpr double MAG_FIELD_MAX_OPACITY = 0.85;
 
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
     constexpr double MAGNET_DIR_MIN_FORCE_SQ = 1e-28;      // Ignore tiny forces to avoid noise
     constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic force
     constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30; // Guard against normalization of near-zero vectors
     constexpr double MAGNET_DIR_MAX_DELTA_RAD = PI / 180.0;
+#endif
 
+    std::ofstream &renderProfileLogStream()
+    {
+        static std::ofstream stream;
+        static std::once_flag init_flag;
+        std::call_once(init_flag, []()
+                       {
+            std::error_code ec;
+            std::filesystem::create_directories("logs", ec);
+            std::filesystem::path path = std::filesystem::path("logs") / "render-profile.log";
+            stream.open(path, std::ios::out | std::ios::app); });
+        return stream;
+    }
+
+    void writeRenderProfileLog(const std::string &text)
+    {
+        auto &stream = renderProfileLogStream();
+        if (!stream.is_open())
+            return;
+        stream << text;
+        stream.flush();
+    }
+
+#if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
     Vec3 safeNormalize(const Vec3 &v, const Vec3 &fallback)
     {
         double mag_sq = magnitude_sq(v);
@@ -190,9 +219,16 @@ namespace
 
 void updateParticleActors(SimulationContext *ctx)
 {
+    using Clock = std::chrono::steady_clock;
+    const auto frame_start = Clock::now();
+    double frame_worst_particle_us = 0.0;
+    size_t frame_worst_particle_idx = 0;
+    ParticleType frame_worst_particle_type = ELECTRON;
+
     const bool show_source_force_arrows = ctx->show_source_force_arrows.load();
     for (size_t i = 0; i < ctx->particles.size(); ++i)
     {
+        const auto particle_start = Clock::now();
         auto &p = ctx->particles[i];
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
         updateMagnetDirectionForRender(p);
@@ -202,6 +238,8 @@ void updateParticleActors(SimulationContext *ctx)
         constexpr double PARTICLE_MIN_SCALE = 0.25;
         constexpr double PARTICLE_MAX_SCALE_FACTOR = 2.4;
         double scale = PARTICLE_MIN_SCALE + PARTICLE_MAX_SCALE_FACTOR * charge_ratio;
+        constexpr double PARTICLE_MIN_OPACITY = 0.25;
+        charge_ratio = std::clamp(charge_ratio, PARTICLE_MIN_OPACITY, 1.0);
         if (p.actor_transform)
         {
             Vec3 z_axis{0.0, 0.0, 1.0};
@@ -352,6 +390,60 @@ void updateParticleActors(SimulationContext *ctx)
                 p.magnetic_field_actor->SetVisibility(true);
             }
         }
+
+        const auto particle_end = Clock::now();
+        const double particle_us = std::chrono::duration<double, std::micro>(particle_end - particle_start).count();
+        if (particle_us > frame_worst_particle_us)
+        {
+            frame_worst_particle_us = particle_us;
+            frame_worst_particle_idx = i;
+            frame_worst_particle_type = p.type;
+        }
+    }
+
+    const auto frame_end = Clock::now();
+    const double frame_ms = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
+
+    constexpr double PROFILE_LOG_INTERVAL_MS = 2000.0;
+    static auto last_profile_report = Clock::now();
+    static double accum_frame_ms = 0.0;
+    static int accum_frame_count = 0;
+    static double worst_frame_ms = 0.0;
+    static double worst_particle_us = 0.0;
+    static size_t worst_particle_idx = 0;
+    static ParticleType worst_particle_type = ELECTRON;
+
+    accum_frame_ms += frame_ms;
+    accum_frame_count += 1;
+    if (frame_ms > worst_frame_ms)
+    {
+        worst_frame_ms = frame_ms;
+    }
+    if (frame_worst_particle_us > worst_particle_us)
+    {
+        worst_particle_us = frame_worst_particle_us;
+        worst_particle_idx = frame_worst_particle_idx;
+        worst_particle_type = frame_worst_particle_type;
+    }
+
+    const double ms_since_last = std::chrono::duration<double, std::milli>(frame_end - last_profile_report).count();
+    if (ms_since_last >= PROFILE_LOG_INTERVAL_MS)
+    {
+        double avg_frame_ms = accum_frame_count > 0 ? accum_frame_ms / static_cast<double>(accum_frame_count) : 0.0;
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(3)
+            << "avg " << avg_frame_ms << " ms, worst " << worst_frame_ms << " ms"
+            << ", slowest particle " << (worst_particle_type == ELECTRON ? 'E' : 'P')
+            << worst_particle_idx << " took " << std::setprecision(2) << worst_particle_us / 1000.0 << " ms\n";
+        writeRenderProfileLog(oss.str());
+
+        accum_frame_ms = 0.0;
+        accum_frame_count = 0;
+        worst_frame_ms = 0.0;
+        worst_particle_us = 0.0;
+        worst_particle_idx = 0;
+        worst_particle_type = ELECTRON;
+        last_profile_report = frame_end;
     }
 }
 

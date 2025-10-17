@@ -31,7 +31,7 @@ constexpr double CLAMP_TOTAL_ENERGY = 1.25e-14; // Trial and error
 static std::string format_exp(double val)
 {
     std::ostringstream oss;
-    oss << std::scientific << val;
+    oss << std::scientific << std::setprecision(2) << val;
     std::string str = oss.str();
     size_t e_pos = str.find('e');
     if (e_pos != std::string::npos && e_pos + 2 < str.length())
@@ -174,7 +174,6 @@ namespace
                                      const Vec3 &force_component_4,
                                      const Vec3 &magnetic_force_on_p2,
                                      double current_phase,
-                                     double sim_time,
                                      double e_force_scalar)
     {
         ctx.num_file_logs += 1; // Number of times invoked.  Just for logging / debug.
@@ -208,7 +207,7 @@ namespace
             << " 1 charge" << std::setw(4) << std::setprecision(0) << ((p1.charge / E_CHARGE) * 100.0f)
             << " 2 charge" << std::setw(4) << std::setprecision(0) << ((p2.charge / E_CHARGE) * 100.0f)
             << " phase " << std::setw(12) << std::setprecision(10) << std::defaultfloat << std::showpoint << current_phase
-            << " sim time" << std::setw(11) << std::scientific << std::setprecision(4) << sim_time
+            << " sim time" << std::setw(11) << std::scientific << std::setprecision(4) << ctx.simulation_time
             << " steps" << std::setw(8) << ctx.n_time_steps
             << "\n";
         writePhysicsLog(oss.str());
@@ -388,7 +387,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         double nearest_dist = std::sqrt(min_dist_sq);
         const auto &nearest_p = ctx.particles[nearest_idx];
         std::string nearest_label = (nearest_p.type == ELECTRON ? "E" : "P") + std::to_string(nearest_idx);
-        line << "  Near " << format_exp(nearest_dist) << " to " << nearest_label;
+        line << "  Near " << nearest_dist << " to " << nearest_label;
         auto angle = dot(p.pos, p.vel);
         line << " ∠" << std::setprecision(0) << std::setw(6) << angle;
         line << " n" << std::setw(4) << n_logs;
@@ -411,7 +410,8 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     double elapsed_seconds = std::chrono::duration<double>(now - ctx.start_time).count();
     log_stream << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
                << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
-    log_stream << "\t Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
+    log_stream << " sim time: " << ctx.simulation_time
+               << " Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
                << " n" << std::setw(4) << n_logs
                << "  num detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
@@ -450,8 +450,7 @@ namespace
     double accumulatePairForces(SimulationContext &ctx,
                                 Particle &p1,
                                 Particle &p2,
-                                double current_phase,
-                                double sim_time)
+                                double current_phase)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
         double dist_mag_sq = magnitude_sq(dist_vec);
@@ -514,7 +513,6 @@ namespace
                                         force_component_4,
                                         magnetic_force_on_p2,
                                         current_phase,
-                                        sim_time,
                                         e_force_scalar);
 
         double distance_mag_cubed = distance_mag * dist_mag_sq;
@@ -631,11 +629,12 @@ namespace
 
 void physics_calc_thread(SimulationContext *ctx)
 {
-    double sim_time = 0.0;
+    ctx->simulation_time = 0.0;
     while (ctx->run_physics_calc_thread)
     {
         double current_phase = 0.0;
-        double dt = ctx->time_step_duration;
+        double dt = ctx->time_step_duration.load();
+        double sim_time = ctx->simulation_time;
 
         // prepareParticlesForStep(*ctx, sim_time, current_phase);
         for (auto &p : ctx->particles)
@@ -658,7 +657,7 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
-                double dist_mag_sq = accumulatePairForces(*ctx, p1, p2, current_phase, sim_time);
+                double dist_mag_sq = accumulatePairForces(*ctx, p1, p2, current_phase);
                 if (dist_mag_sq < min_dist_sq_this_step)
                 {
                     min_dist_sq_this_step = dist_mag_sq;
@@ -678,6 +677,7 @@ void physics_calc_thread(SimulationContext *ctx)
         enforceEscapeRadius(*ctx, DONT_ESCAPE_RADIUS_SQ, DONT_ESCAPE_RADIUS);
 
         sim_time += dt;
+        ctx->simulation_time = sim_time;
         ctx->time_steps_this_frame++;
         ctx->n_time_steps++;
     }

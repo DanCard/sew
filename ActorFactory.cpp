@@ -305,8 +305,8 @@ FieldLineComponents createDipoleFieldActor(const Vec3 &color_rgb)
 
     vtkNew<vtkTubeFilter> tube;
     tube->SetInputData(base_field);
-    tube->SetRadius(0.0001); // Keep tubing thin so field lines stay subtle
-    tube->SetNumberOfSides(12);
+    tube->SetRadius(0.00007); // thinner tubes for cheaper rendering
+    tube->SetNumberOfSides(6);
     tube->CappingOn();
 
     vtkNew<vtkPolyDataMapper> mapper;

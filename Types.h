@@ -98,6 +98,7 @@ struct SimulationContext
     std::vector<Particle> particles;
     std::atomic<bool> run_physics_calc_thread{true};
     std::atomic<double> time_step_duration{DEFAULT_TIME_STEP};
+    double simulation_time = 0.0;
     std::atomic<long> n_time_steps{0};          // Total number of time steps.  For logging and or debug.
     std::atomic<long> time_steps_this_frame{0}; // For logging and or debug.
     std::atomic<long> num_file_logs{0};         // Number of times we emitted detailed magnetic logging.
