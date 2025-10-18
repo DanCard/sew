@@ -24,8 +24,8 @@
 constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
 // To do: Make this variable based on number of particles.
-constexpr double R0_POTENTIAL_WELL = 9e-14;     // Like mgh , height is based on the radius of the planet.
-constexpr double CLAMP_TOTAL_ENERGY = 1.25e-14; // Trial and error
+constexpr double R0_POTENTIAL_WELL = 9e-14;    // Like mgh , height is based on the radius of the planet.
+constexpr double CLAMP_TOTAL_ENERGY = 1.1e-14; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -83,13 +83,35 @@ namespace
     std::ofstream &physicsLogStream()
     {
         static const std::string log_filename = makePhysicsLogFilename();
-        static std::ofstream log_file(log_filename, std::ios::out | std::ios::app);
+        static std::ofstream log_file(log_filename, std::ios::out | std::ios::trunc);
         return log_file;
+    }
+
+    std::ofstream &physicsDetailedLogStream()
+    {
+        static const std::string detailed_filename = []()
+        {
+            std::string base_filename = makePhysicsLogFilename();
+            std::filesystem::path base_path = base_filename;
+            std::filesystem::path detailed_path = base_path.parent_path() / (base_path.stem().string() + "-detailed" + base_path.extension().string());
+            return detailed_path.string();
+        }();
+        static std::ofstream detailed_log(detailed_filename, std::ios::out | std::ios::trunc);
+        return detailed_log;
     }
 
     void writePhysicsLog(const std::string &text)
     {
         auto &stream = physicsLogStream();
+        if (!stream.is_open())
+            return;
+        stream << text;
+        stream.flush();
+    }
+
+    void writePhysicsDetailedLog(const std::string &text)
+    {
+        auto &stream = physicsDetailedLogStream();
         if (!stream.is_open())
             return;
         stream << text;
@@ -129,7 +151,7 @@ namespace
             // {
             //     streams[idx].close();
             // }
-            streams[idx].open(file_path, std::ios::out | std::ios::app);
+            streams[idx].open(file_path, std::ios::out | std::ios::trunc);
             stream_initialized[idx] = true;
         }
 
@@ -172,7 +194,10 @@ namespace
                                      const Vec3 &force_component_2,
                                      const Vec3 &force_component_3,
                                      const Vec3 &force_component_4,
-                                     const Vec3 &magnetic_force_on_p2,
+                                     const Vec3 &dipole_dipole_force_on_p2,
+                                     const Vec3 &charge_on_dipole_force_on_p2,
+                                     const Vec3 &charge_on_dipole_force_on_p1,
+                                     const Vec3 &total_m_force_on_p2,
                                      double current_phase,
                                      double e_force_scalar)
     {
@@ -184,8 +209,11 @@ namespace
             << " 1 magnet" << std::setw(4) << std::setprecision(0) << ((p1.magnet_strength / p1.base_magnet) * 100.0f)
             << " 2 streng" << std::setw(4) << std::setprecision(0) << ((p2.magnet_strength / p2.base_magnet) * 100.0f)
             << " e force" << std::scientific << std::setprecision(1) << std::setw(8) << e_force_scalar
-            << " F on P2" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(magnetic_force_on_p2)
-            << " v" << enable_plain_vec_format << set_vec_field_width(6) << magnetic_force_on_p2
+            << " Fdip" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(dipole_dipole_force_on_p2)
+            << " Fqμ" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(charge_on_dipole_force_on_p2)
+            << " Fqμ1" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(charge_on_dipole_force_on_p1)
+            << " Fpair" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(total_m_force_on_p2)
+            << " v" << enable_plain_vec_format << set_vec_field_width(6) << total_m_force_on_p2
             // << " 1pos" << p1.pos
             // << " 2pos" << p2.pos
             // << " v" << dist_vec
@@ -210,7 +238,7 @@ namespace
             << " sim time" << std::setw(11) << std::scientific << std::setprecision(4) << ctx.simulation_time
             << " steps" << std::setw(8) << ctx.n_time_steps
             << "\n";
-        writePhysicsLog(oss.str());
+        writePhysicsDetailedLog(oss.str());
     }
 
     void logEnergyClamp(SimulationContext &ctx,
@@ -238,7 +266,7 @@ namespace
             << std::fixed
             << " steps " << ctx.n_time_steps.load()
             << "\n";
-        writePhysicsLog(oss.str());
+        writePhysicsDetailedLog(oss.str());
     }
 
 } // namespace
@@ -248,14 +276,9 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 {
     static int n_logs = 0;
     n_logs += 1;
-    double total_energy = 0.0;
-    double total_ke = 0.0;
-    double total_pe = 0.0;
+
     double max_ke = -1.0;
     size_t highest_ke_idx = 0;
-    bool log_coulomb_details = ctx.log_coulomb_details.load();
-    bool log_energy_details = ctx.log_energy_details.load();
-
     for (size_t i = 0; i < ctx.particles.size(); ++i)
     {
         double ke = 0.5 * ctx.particles[i].mass * magnitude_sq(ctx.particles[i].vel);
@@ -267,14 +290,9 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     }
 
     std::ostringstream log_stream;
-
-    const auto now = std::chrono::steady_clock::now();
-    if (ctx.start_time == std::chrono::steady_clock::time_point{})
-    {
-        ctx.start_time = now;
-    }
-
-    log_stream << std::scientific << std::setprecision(2);
+    double total_energy = 0.0;
+    double total_ke = 0.0;
+    double total_pe = 0.0;
 
     for (size_t i = 0; i < ctx.particles.size(); ++i)
     {
@@ -286,14 +304,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         line << (p.type == ELECTRON ? "E" : "P") << i << std::fixed
              << std::setw(4) << std::setprecision(0) << charge_percent << "%"
              << std::setprecision(2) << std::scientific;
-        /*
-            double total_force_mag = magnitude(p.total_force);
-             << " tot " << total_force_mag
-             << " →" << p.total_force;
-        */
-
-        /*
-        Code to log the angle of a force.
+        double total_force_mag = magnitude(p.total_force);
+        line << " tot " << total_force_mag
+             << " t\u20D7" << enable_compact_vec_format << p.total_force;
+        // log the angle of a force.
         if (total_force_mag > 1e-24)
         {
             constexpr double RAD_TO_DEG = 180.0 / PI;
@@ -307,12 +321,11 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         {
             line << " ang  ---/ ---";
         }
-        */
 
-        if (log_coulomb_details)
+        if (ctx.log_coulomb_details)
         {
-            line << " e F " << std::scientific << magnitude(p.e_force_log)
-                 << " →" << enable_plain_vec_format << p.e_force_log;
+            line << " e F " << format_exp(magnitude(p.e_force_log))
+                 << " e\u20D7" << p.e_force_log;
         }
 
         /*
@@ -327,11 +340,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         {
             double m_mag = magnitude(p.mag_force_log);
             // double delta_mag = m_mag - p.prev_m_force_mag;
-            line << "  maF " << m_mag << " →" << p.mag_force_log
-                // << "  mΔ " << std::setw(6) << delta_mag
-                ;
+            line << "  maF " << format_exp(m_mag) << " m\u20D7" << p.mag_force_log;
             // p.prev_m_force_mag = m_mag;
-            line << "  lor " << magnitude(p.lorentz_f_log);
+            line << "  lor " << format_exp(magnitude(p.lorentz_f_log))
+                 << " l\u20D7" << p.lorentz_f_log;
         }
 
         double vel_mag = magnitude(p.vel);
@@ -340,10 +352,15 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
              << "  r " << std::setprecision(2) << pos_mag
              << "  Vel " << std::setprecision(2) << format_exp(vel_mag);
 
-        if (log_energy_details)
+        if (ctx.log_energy_details)
         {
             double mvr = p.mass * vel_mag * pos_mag;
             float planck = static_cast<float>((mvr / PLANK) * 100.0);
+            if (planck > 100)
+            {
+                p.vel = p.vel * 0.9;
+                p.clamped = true;
+            }
             double pe = 0.0;
             double ke = 0.5 * p.mass * magnitude_sq(p.vel);
             total_ke += ke;
@@ -369,6 +386,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
                  */
                  << "  ℏ " << std::fixed << std::setw(3) << std::setprecision(0) << planck
                  << std::scientific << std::setprecision(2);
+            p.clamped = false;
         }
 
         size_t nearest_idx = 0;
@@ -399,7 +417,6 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         log_stream << particle_line << std::flush;
         appendParticleLog(p, particle_line);
 
-        p.clamped = false;
         p.n_clamped = 0;
         p.max_energy = -100;
         p.min_energy = 100;
@@ -407,11 +424,12 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     }
 
     static int prev_mag_force_logs = 0;
+    const auto now = std::chrono::steady_clock::now();
     double elapsed_seconds = std::chrono::duration<double>(now - ctx.start_time).count();
     log_stream << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
                << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
-    log_stream << " sim time: " << ctx.simulation_time
-               << " Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
+    log_stream << "\t sim time: " << ctx.simulation_time
+               << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s\t"
                << " n" << std::setw(4) << n_logs
                << "  num detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
@@ -441,20 +459,24 @@ namespace
             p.e_force_from_elctrns = {0, 0, 0};
             p.e_force_from_protons = {0, 0, 0};
             p.lorentz_f = {0, 0, 0};
+            p.B_field = {0, 0, 0};
             last_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
             p.charge = p.base_charge * (1.0 + cos(last_phase));
             p.magnet_strength = p.base_magnet * (1.0 + cos(last_phase + PI));
         }
     }
 
-    double accumulatePairForces(SimulationContext &ctx,
-                                Particle &p1,
-                                Particle &p2,
-                                double current_phase)
+    double calcPairForces(SimulationContext &ctx,
+                          Particle &p1,
+                          Particle &p2,
+                          double current_phase)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
         double dist_mag_sq = magnitude_sq(dist_vec);
 
+        /*
+            1) Coulomb force between instantaneous particle charges.
+        */
         constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-26;
         double dist_mag_squared_safe = dist_mag_sq + FORCE_SOFTENING_FACTOR_SQ;
         double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_mag_squared_safe;
@@ -475,8 +497,9 @@ namespace
         else
             p2.e_force_from_elctrns += force_on_p2;
 
-        // Magnetic force calculations
-
+        /*
+            2) Magnetic dipole–dipole interaction between intrinsic magnetic moments.
+        */
         Vec3 magnet_1_vec = p1.magnet_dir * p1.magnet_strength;
         Vec3 magnet_2_vec = p2.magnet_dir * p2.magnet_strength;
 
@@ -495,7 +518,30 @@ namespace
         Vec3 magnetic_force_on_p2 = (force_component_1 + force_component_2 + force_component_3 + force_component_4) * force_scalar_prefix;
         p1.m_force -= magnetic_force_on_p2;
         p2.m_force += magnetic_force_on_p2;
-        double mag_force = magnitude(magnetic_force_on_p2);
+
+        /*
+            3) Force on each dipole due to the magnetic field generated by the partner's moving charge.
+        */
+        double distance_mag_cubed_safe = distance_mag * dist_mag_squared_safe;
+        double inv_distance_cubed_safe = 1.0 / distance_mag_cubed_safe;
+
+        Vec3 mu2_cross_v1 = cross(magnet_2_vec, p1.vel);
+        double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec);
+        double charge_prefactor_p1 = K_MAGNETIC * p1.charge * inv_distance_cubed_safe;
+        Vec3 charge_force_on_p2_from_p1_charge = (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_prefactor_p1;
+        p2.m_force += charge_force_on_p2_from_p1_charge;
+        p1.m_force -= charge_force_on_p2_from_p1_charge;
+
+        Vec3 unit_dist_vec_2_to_1 = -1.0 * unit_dist_vec;
+        Vec3 mu1_cross_v2 = cross(magnet_1_vec, p2.vel);
+        double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_dist_vec_2_to_1);
+        double charge_prefactor_p2 = K_MAGNETIC * p2.charge * inv_distance_cubed_safe;
+        Vec3 charge_force_on_p1_from_p2_charge = (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_dist_vec_2_to_1) * charge_prefactor_p2;
+        p1.m_force += charge_force_on_p1_from_p2_charge;
+        p2.m_force -= charge_force_on_p1_from_p2_charge;
+
+        Vec3 total_m_force_on_p2 = magnetic_force_on_p2 + charge_force_on_p2_from_p1_charge - charge_force_on_p1_from_p2_charge;
+        double mag_force = magnitude(total_m_force_on_p2);
         if (mag_force > 2e-2 && mag_force > e_force_scalar && e_force_scalar > 2e-2)
             logMagneticForceCalculation(ctx,
                                         p1,
@@ -512,24 +558,46 @@ namespace
                                         force_component_3,
                                         force_component_4,
                                         magnetic_force_on_p2,
+                                        charge_force_on_p2_from_p1_charge,
+                                        charge_force_on_p1_from_p2_charge,
+                                        total_m_force_on_p2,
                                         current_phase,
                                         e_force_scalar);
+        /*
+            4) Accumulate magnetic field contributions (dipole + moving charge) for Lorentz force & dipole
+               alignment.
 
-        double distance_mag_cubed = distance_mag * dist_mag_sq;
+            For each particle pair we already computed both parts of the magnetic field that
+            particle 1 creates at particle 2’s location: the dipole field (B_dipole_from_p1) and the
+            field from its moving charge via Biot–Savart (biot_savart_p1).
+            We add their sum to p2.B_field, then use that full field to:
+
+                - Apply the Lorentz force on particle 2’s charge
+                 (p2.charge * (p2.vel × B_field_from_p1_at_p2)),
+                  which is the lorentz_f term
+
+                - Provide the render/physics threads with the actual local B so the
+                  intrinsic magnetic moment can align with it later
+                  (p.B_field_log and the render thread aligns toward it in Rendering.cpp).
+
+            Build the total magnetic field at each particle, combining dipole and moving-charge components,
+            and that this total drives both the Lorentz forces and the dipole orientation logic.
+        */
         {
             Vec3 term1_B1 = 3.0 * m1_dot_r * unit_dist_vec;
-            Vec3 B_dipole_from_p1 = (K_MAGNETIC / distance_mag_cubed) * (term1_B1 - magnet_1_vec);
+            Vec3 B_dipole_from_p1 = (K_MAGNETIC / distance_mag_cubed_safe) * (term1_B1 - magnet_1_vec);
             Vec3 biot_savart_p1 = (K_MAGNETIC * p1.charge / dist_mag_squared_safe) * cross(p1.vel, unit_dist_vec);
             Vec3 B_field_from_p1_at_p2 = B_dipole_from_p1 + biot_savart_p1;
+            p2.B_field = p2.B_field + B_field_from_p1_at_p2;
             Vec3 lorentz_f_on_p2 = p2.charge * cross(p2.vel, B_field_from_p1_at_p2);
             p2.lorentz_f = p2.lorentz_f + lorentz_f_on_p2;
         }
         {
-            Vec3 unit_dist_vec_2_to_1 = -1.0 * unit_dist_vec;
             Vec3 term1_B2 = 3.0 * m2_dot_r * unit_dist_vec_2_to_1;
-            Vec3 B_dipole_from_p2 = (K_MAGNETIC / distance_mag_cubed) * (term1_B2 - magnet_2_vec);
+            Vec3 B_dipole_from_p2 = (K_MAGNETIC / distance_mag_cubed_safe) * (term1_B2 - magnet_2_vec);
             Vec3 biot_savart_p2 = (K_MAGNETIC * p2.charge / dist_mag_squared_safe) * cross(p2.vel, unit_dist_vec_2_to_1);
             Vec3 B_field_from_p2_at_p1 = B_dipole_from_p2 + biot_savart_p2;
+            p1.B_field = p1.B_field + B_field_from_p2_at_p1;
             Vec3 lorentz_f_on_p1 = p1.charge * cross(p1.vel, B_field_from_p2_at_p1);
             p1.lorentz_f = p1.lorentz_f + lorentz_f_on_p1;
         }
@@ -544,16 +612,18 @@ namespace
         p.e_force_log = p.e_force;
         p.mag_force_log = p.m_force;
 
+        p.B_field_log = p.B_field;
+
 #if !CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
-        constexpr double MAGNET_DIR_MIN_FORCE_SQ = 1e-28;      // Ignore tiny forces to avoid noise
-        constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic force
+        constexpr double MAGNET_DIR_MIN_FIELD_SQ = 1e-28;      // Ignore tiny fields to avoid noise
+        constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic field
         constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30; // Guard against normalization of near-zero vectors
 
-        double m_force_mag_sq = magnitude_sq(p.m_force + p.lorentz_f);
-        if (m_force_mag_sq > MAGNET_DIR_MIN_FORCE_SQ)
+        double B_field_mag_sq = magnitude_sq(p.B_field);
+        if (B_field_mag_sq > MAGNET_DIR_MIN_FIELD_SQ)
         {
-            double inv_mag = 1.0 / std::sqrt(m_force_mag_sq);
-            Vec3 desired_dir = p.m_force * inv_mag;
+            double inv_mag = 1.0 / std::sqrt(B_field_mag_sq);
+            Vec3 desired_dir = p.B_field * inv_mag;
             Vec3 blended_dir = p.magnet_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) + desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
             double blended_mag_sq = magnitude_sq(blended_dir);
             if (blended_mag_sq > MAGNET_DIR_MIN_BLEND_NORM_SQ)
@@ -644,6 +714,7 @@ void physics_calc_thread(SimulationContext *ctx)
             p.e_force_from_elctrns = {0, 0, 0};
             p.e_force_from_protons = {0, 0, 0};
             p.lorentz_f = {0, 0, 0};
+            p.B_field = {0, 0, 0};
             current_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
             p.charge = p.base_charge * (1.0 + cos(current_phase));
             p.magnet_strength = p.base_magnet * (1.0 + cos(current_phase + PI));
@@ -657,7 +728,7 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
-                double dist_mag_sq = accumulatePairForces(*ctx, p1, p2, current_phase);
+                double dist_mag_sq = calcPairForces(*ctx, p1, p2, current_phase);
                 if (dist_mag_sq < min_dist_sq_this_step)
                 {
                     min_dist_sq_this_step = dist_mag_sq;

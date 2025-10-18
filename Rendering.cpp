@@ -69,8 +69,8 @@ namespace
     constexpr double MAG_FIELD_MAX_OPACITY = 0.85;
 
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
-    constexpr double MAGNET_DIR_MIN_FORCE_SQ = 1e-28;      // Ignore tiny forces to avoid noise
-    constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic force
+    constexpr double MAGNET_DIR_MIN_FIELD_SQ = 1e-28;      // Ignore tiny fields to avoid noise
+    constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;       // Blend factor steering dipole axis toward magnetic field
     constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30; // Guard against normalization of near-zero vectors
     constexpr double MAGNET_DIR_MAX_DELTA_RAD = PI / 180.0;
 #endif
@@ -145,14 +145,14 @@ namespace
 
     void updateMagnetDirectionForRender(Particle &p)
     {
-        Vec3 combined_force = p.mag_force_log + p.lorentz_f_log;
-        double force_mag_sq = magnitude_sq(combined_force);
-        if (!std::isfinite(force_mag_sq) || force_mag_sq <= MAGNET_DIR_MIN_FORCE_SQ)
+        Vec3 field = p.B_field_log;
+        double field_mag_sq = magnitude_sq(field);
+        if (!std::isfinite(field_mag_sq) || field_mag_sq <= MAGNET_DIR_MIN_FIELD_SQ)
             return;
 
         Vec3 default_axis{0.0, 1.0, 0.0};
         Vec3 current_dir = safeNormalize(p.magnet_dir, default_axis);
-        Vec3 desired_dir = safeNormalize(combined_force, current_dir);
+        Vec3 desired_dir = safeNormalize(field, current_dir);
         Vec3 blended_dir = current_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) + desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
         double blended_mag_sq = magnitude_sq(blended_dir);
         if (!std::isfinite(blended_mag_sq) || blended_mag_sq < MAGNET_DIR_MIN_BLEND_NORM_SQ)

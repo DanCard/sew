@@ -46,6 +46,8 @@ struct Particle
     Vec3 e_f_from_protons_for_vis{0, 0, 0};
     Vec3 lorentz_f{0, 0, 0};
     Vec3 lorentz_f_log{0, 0, 0};
+    Vec3 B_field{0, 0, 0};
+    Vec3 B_field_log{0, 0, 0};
     double mass = 0.0;
     double charge = 0.0;
     double base_charge = 0.0; // p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;

@@ -22,4 +22,4 @@ constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = EXTRA_LOGGING_PROXIMITY_THR
 
 constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true; // When true, seed particle phases at 0 or π instead of any value.
 
-constexpr int DEFAULT_LOG_INTERVAL_MS = 7 * 1000.0;
+constexpr int DEFAULT_LOG_INTERVAL_MS = 5 * 1000.0;
