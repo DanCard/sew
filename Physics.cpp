@@ -277,17 +277,9 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     static int n_logs = 0;
     n_logs += 1;
 
-    double max_ke = -1.0;
-    size_t highest_ke_idx = 0;
-    for (size_t i = 0; i < ctx.particles.size(); ++i)
-    {
-        double ke = 0.5 * ctx.particles[i].mass * magnitude_sq(ctx.particles[i].vel);
-        if (ke > max_ke)
-        {
-            max_ke = ke;
-            highest_ke_idx = i;
-        }
-    }
+    double curr_highest_e = 0.0;
+    size_t curr_highest_e_idx = 0;
+    static size_t prev_highest_e_idx = 0;
 
     std::ostringstream log_stream;
     double total_energy = 0.0;
@@ -375,6 +367,11 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
             }
             double e = pe + ke;
             total_energy += e;
+            if (e > curr_highest_e && p.type == ELECTRON)
+            {
+                curr_highest_e = e;
+                curr_highest_e_idx = i;
+            }
 
             line << std::setprecision(2) << std::scientific
                  << "  ke " << ke
@@ -410,8 +407,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         line << " ∠" << std::setprecision(1) << std::setw(8) << angle;
         line << " n" << std::setw(4) << n_logs;
         // line << " " << (angle < 0 ? "-" : "+")
-        line
-            << (i == highest_ke_idx ? " *" : "") << "\n";
+        if (ctx.particles.size() > 2)
+        {
+            line << (i == prev_highest_e_idx ? " ⚡" : "") << "\n";
+        }
 
         std::string particle_line = line.str();
         log_stream << particle_line << std::flush;
@@ -421,17 +420,24 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         p.max_energy = -100;
         p.min_energy = 100;
         p.prev_m_force_for_log = p.mag_force_log;
+        prev_highest_e_idx = curr_highest_e_idx;
     }
 
     static int prev_mag_force_logs = 0;
+    static long prev_logged_step_count = 0;
     const auto now = std::chrono::steady_clock::now();
     double elapsed_seconds = std::chrono::duration<double>(now - ctx.start_time).count();
+    long total_steps = ctx.n_time_steps.load();
+    long delta_steps = total_steps - prev_logged_step_count;
+    prev_logged_step_count = total_steps;
+
     log_stream << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
                << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
     log_stream << "\t sim time: " << ctx.simulation_time
                << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s\t"
-               << " n" << std::setw(4) << n_logs
-               << "  num detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
+               << " n" << std::setw(5) << n_logs
+               << "  stepsΔ " << (delta_steps / 1024) << "k "
+               << "  detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
     {
         log_stream << "interval " << current_log_interval_ms << " ms";
@@ -564,34 +570,34 @@ namespace
                                         current_phase,
                                         e_force_scalar);
         /*
-					We’ve already worked out how the two particles push on each other.
-					Now we also care about the magnetic field that particle 1 creates right where
-					particle 2 is at (and vice‑versa).
+                    We’ve already worked out how the two particles push on each other.
+                    Now we also care about the magnetic field that particle 1 creates right where
+                    particle 2 is at (and vice‑versa).
 
-					1. Lorentz force on the charge – The Lorentz term is q (v × B).
-						 To evaluate it for particle 2,
-						 we must know the total magnetic field (B) at particle 2 that comes from
-						 particle 1.  That field has two parts:
+                    1. Lorentz force on the charge – The Lorentz term is q (v × B).
+                         To evaluate it for particle 2,
+                         we must know the total magnetic field (B) at particle 2 that comes from
+                         particle 1.  That field has two parts:
 
-							a. the dipole field from particle 1’s intrinsic magnetic moment (B_dipole_from_p1)
+                            a. the dipole field from particle 1’s intrinsic magnetic moment (B_dipole_from_p1)
 
-							b. the field created by particle 1’s moving charge (Biot–Savart term, biot_savart_p1).
-								 We add those together (B_field_from_p1_at_p2) and accumulate them into p2.B_field.
-								 After every pair is processed, p.B_field holds the superposition of all other
-								 particles’ contributions at that location, so calcEnergyForParticle can do
-								 p.charge * cross(p.vel, p.B_field).
+                            b. the field created by particle 1’s moving charge (Biot–Savart term, biot_savart_p1).
+                                 We add those together (B_field_from_p1_at_p2) and accumulate them into p2.B_field.
+                                 After every pair is processed, p.B_field holds the superposition of all other
+                                 particles’ contributions at that location, so calcEnergyForParticle can do
+                                 p.charge * cross(p.vel, p.B_field).
 
-					2. Aligning the intrinsic dipole – Later, when we want the particle’s magnetic moment
-					   to point along the local field (either in the physics thread or the render thread),
-					   we need that same total field.
-					   We snapshot it into p.B_field_log and use it in the magnet-direction update
-					   (Physics.cpp:calcEnergyForParticle() or Rendering.cpp:146-164).
-						 Without accumulating the dipole and charge-induced pieces, we’d steer the moment using only part of the real field.
+                    2. Aligning the intrinsic dipole – Later, when we want the particle’s magnetic moment
+                       to point along the local field (either in the physics thread or the render thread),
+                       we need that same total field.
+                       We snapshot it into p.B_field_log and use it in the magnet-direction update
+                       (Physics.cpp:calcEnergyForParticle() or Rendering.cpp:146-164).
+                         Without accumulating the dipole and charge-induced pieces, we’d steer the moment using only part of the real field.
 
 
 
-				4) Accumulate magnetic field contributions (dipole + moving charge) for Lorentz force & dipole
-					 alignment.
+                4) Accumulate magnetic field contributions (dipole + moving charge) for Lorentz force & dipole
+                     alignment.
 
             For each particle pair we already computed both parts of the magnetic field that
             particle 1 creates at particle 2’s location: the dipole field (B_dipole_from_p1) and the
