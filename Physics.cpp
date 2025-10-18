@@ -24,8 +24,8 @@
 constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
 // To do: Make this variable based on number of particles.
-constexpr double R0_POTENTIAL_WELL = 9e-14;    // Like mgh , height is based on the radius of the planet.
-constexpr double CLAMP_TOTAL_ENERGY = 1.1e-14; // Trial and error
+constexpr double R0_POTENTIAL_WELL = 9e-14;  // Like mgh , height is based on the radius of the planet.
+constexpr double CLAMP_TOTAL_ENERGY = 1e-14; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -324,7 +324,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         if (ctx.log_coulomb_details)
         {
-            line << " e F " << format_exp(magnitude(p.e_force_log))
+            line << " eF " << format_exp(magnitude(p.e_force_log))
                  << " e\u20D7" << p.e_force_log;
         }
 
@@ -407,7 +407,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         std::string nearest_label = (nearest_p.type == ELECTRON ? "E" : "P") + std::to_string(nearest_idx);
         line << "  Near " << nearest_dist << " to " << nearest_label;
         auto angle = dot(p.pos, p.vel);
-        line << " ∠" << std::setprecision(0) << std::setw(6) << angle;
+        line << " ∠" << std::setprecision(1) << std::setw(8) << angle;
         line << " n" << std::setw(4) << n_logs;
         // line << " " << (angle < 0 ? "-" : "+")
         line
