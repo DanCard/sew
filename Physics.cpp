@@ -564,8 +564,34 @@ namespace
                                         current_phase,
                                         e_force_scalar);
         /*
-            4) Accumulate magnetic field contributions (dipole + moving charge) for Lorentz force & dipole
-               alignment.
+					We’ve already worked out how the two particles push on each other.
+					Now we also care about the magnetic field that particle 1 creates right where
+					particle 2 is at (and vice‑versa).
+
+					1. Lorentz force on the charge – The Lorentz term is q (v × B).
+						 To evaluate it for particle 2,
+						 we must know the total magnetic field (B) at particle 2 that comes from
+						 particle 1.  That field has two parts:
+
+							a. the dipole field from particle 1’s intrinsic magnetic moment (B_dipole_from_p1)
+
+							b. the field created by particle 1’s moving charge (Biot–Savart term, biot_savart_p1).
+								 We add those together (B_field_from_p1_at_p2) and accumulate them into p2.B_field.
+								 After every pair is processed, p.B_field holds the superposition of all other
+								 particles’ contributions at that location, so calcEnergyForParticle can do
+								 p.charge * cross(p.vel, p.B_field).
+
+					2. Aligning the intrinsic dipole – Later, when we want the particle’s magnetic moment
+					   to point along the local field (either in the physics thread or the render thread),
+					   we need that same total field.
+					   We snapshot it into p.B_field_log and use it in the magnet-direction update
+					   (Physics.cpp:calcEnergyForParticle() or Rendering.cpp:146-164).
+						 Without accumulating the dipole and charge-induced pieces, we’d steer the moment using only part of the real field.
+
+
+
+				4) Accumulate magnetic field contributions (dipole + moving charge) for Lorentz force & dipole
+					 alignment.
 
             For each particle pair we already computed both parts of the magnetic field that
             particle 1 creates at particle 2’s location: the dipole field (B_dipole_from_p1) and the
