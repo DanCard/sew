@@ -169,7 +169,8 @@ namespace
         stream.flush();
     }
 
-    void triggerMagForceDebuggerBreak()
+#if used
+    void triggerDebuggerBreak()
     {
 #if defined(_MSC_VER)
         __debugbreak();
@@ -179,67 +180,7 @@ namespace
         std::raise(SIGABRT);
 #endif
     }
-
-    void logMagneticForceCalculation(SimulationContext &ctx,
-                                     const Particle p1,
-                                     const Particle p2,
-                                     double distance_mag,
-                                     const Vec3 &magnet_1_vec,
-                                     const Vec3 &magnet_2_vec,
-                                     double m1_dot_r,
-                                     double m2_dot_r,
-                                     double m1_dot_m2,
-                                     double force_scalar_prefix,
-                                     const Vec3 &force_component_1,
-                                     const Vec3 &force_component_2,
-                                     const Vec3 &force_component_3,
-                                     const Vec3 &force_component_4,
-                                     const Vec3 &dipole_dipole_force_on_p2,
-                                     const Vec3 &charge_on_dipole_force_on_p2,
-                                     const Vec3 &charge_on_dipole_force_on_p1,
-                                     const Vec3 &total_m_force_on_p2,
-                                     double current_phase,
-                                     double e_force_scalar)
-    {
-        ctx.num_file_logs += 1; // Number of times invoked.  Just for logging / debug.
-        std::ostringstream oss;
-        oss
-            << "" << p1.index << "," << p2.index << std::defaultfloat
-            << " dist " << std::scientific << std::setprecision(2) << distance_mag << std::fixed
-            << " 1 magnet" << std::setw(4) << std::setprecision(0) << ((p1.magnet_strength / p1.base_magnet) * 100.0f)
-            << " 2 streng" << std::setw(4) << std::setprecision(0) << ((p2.magnet_strength / p2.base_magnet) * 100.0f)
-            << " e force" << std::scientific << std::setprecision(1) << std::setw(8) << e_force_scalar
-            << " Fdip" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(dipole_dipole_force_on_p2)
-            << " Fqμ" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(charge_on_dipole_force_on_p2)
-            << " Fqμ1" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(charge_on_dipole_force_on_p1)
-            << " Fpair" << std::scientific << std::setprecision(1) << std::setw(8) << magnitude(total_m_force_on_p2)
-            << " v" << enable_plain_vec_format << set_vec_field_width(6) << total_m_force_on_p2
-            // << " 1pos" << p1.pos
-            // << " 2pos" << p2.pos
-            // << " v" << dist_vec
-            /*
-            << " m1y" << std::setw(6) << magnet_1_vec[1]
-            << " m2y" << std::setw(6) << magnet_2_vec[1]
-            << " m1·rhat" << std::setw(6) << m1_dot_r
-            << " m2·rhat" << std::setw(6) << m2_dot_r
-            << " m1·m2" << std::setw(6) << m1_dot_m2
-            << " fspr" << std::setw(6) << force_scalar_prefix
-            */
-            /*
-            << " fc1y" << std::setw(6) << force_component_1[1] // Force component 1, y component.  x and z are zero.
-            << " fc2y" << std::setw(6) << force_component_2[1]
-            << " fc3" << force_component_3
-            << " fc4" << force_component_4
-            */
-            << std::fixed
-            << " 1 charge" << std::setw(4) << std::setprecision(0) << ((p1.charge / E_CHARGE) * 100.0f)
-            << " 2 charge" << std::setw(4) << std::setprecision(0) << ((p2.charge / E_CHARGE) * 100.0f)
-            << " phase " << std::setw(12) << std::setprecision(10) << std::defaultfloat << std::showpoint << current_phase
-            << " sim time" << std::setw(11) << std::scientific << std::setprecision(4) << ctx.simulation_time
-            << " steps" << std::setw(8) << ctx.n_time_steps
-            << "\n";
-        writePhysicsDetailedLog(oss.str());
-    }
+#endif
 
     void logEnergyClamp(SimulationContext &ctx,
                         const Particle &p,
@@ -456,26 +397,7 @@ namespace
     constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 4; // A cheat for digital errors of gaining energy.
     constexpr double DONT_ESCAPE_RADIUS_SQ = DONT_ESCAPE_RADIUS * DONT_ESCAPE_RADIUS;
 
-    void prepareParticlesForStep(SimulationContext &ctx, double sim_time, double &last_phase)
-    {
-        for (auto &p : ctx.particles)
-        {
-            p.e_force = {0, 0, 0};
-            p.m_force = {0, 0, 0};
-            p.e_force_from_elctrns = {0, 0, 0};
-            p.e_force_from_protons = {0, 0, 0};
-            p.lorentz_f = {0, 0, 0};
-            p.B_field = {0, 0, 0};
-            last_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
-            p.charge = p.base_charge * (1.0 + cos(last_phase));
-            p.magnet_strength = p.base_magnet * (1.0 + cos(last_phase + PI));
-        }
-    }
-
-    double calcPairForces(SimulationContext &ctx,
-                          Particle &p1,
-                          Particle &p2,
-                          double current_phase)
+    double calcPairForces(Particle &p1, Particle &p2)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
         double dist_mag_sq = magnitude_sq(dist_vec);
@@ -495,13 +417,15 @@ namespace
         Vec3 force_on_p1 = e_force_vec * -1.0;
         Vec3 force_on_p2 = e_force_vec;
         if (p2.type == PROTON)
+        {
             p1.e_force_from_protons += force_on_p1; // Only used for visualization / debug.
-        else
-            p1.e_force_from_elctrns += force_on_p1; // Only used for visualization / debug.
-        if (p1.type == PROTON)
             p2.e_force_from_protons += force_on_p2;
+        }
         else
+        {
+            p1.e_force_from_elctrns += force_on_p1; // Only used for visualization / debug.
             p2.e_force_from_elctrns += force_on_p2;
+        }
 
         /*
             2) Magnetic dipole–dipole interaction between intrinsic magnetic moments.
@@ -546,58 +470,34 @@ namespace
         p1.m_force += charge_force_on_p1_from_p2_charge;
         p2.m_force -= charge_force_on_p1_from_p2_charge;
 
-        Vec3 total_m_force_on_p2 = magnetic_force_on_p2 + charge_force_on_p2_from_p1_charge - charge_force_on_p1_from_p2_charge;
-        double mag_force = magnitude(total_m_force_on_p2);
-        if (mag_force > 2e-2 && mag_force > e_force_scalar && e_force_scalar > 2e-2)
-            logMagneticForceCalculation(ctx,
-                                        p1,
-                                        p2,
-                                        distance_mag,
-                                        magnet_1_vec,
-                                        magnet_2_vec,
-                                        m1_dot_r,
-                                        m2_dot_r,
-                                        m1_dot_m2,
-                                        force_scalar_prefix,
-                                        force_component_1,
-                                        force_component_2,
-                                        force_component_3,
-                                        force_component_4,
-                                        magnetic_force_on_p2,
-                                        charge_force_on_p2_from_p1_charge,
-                                        charge_force_on_p1_from_p2_charge,
-                                        total_m_force_on_p2,
-                                        current_phase,
-                                        e_force_scalar);
         /*
-                    We’ve already worked out how the two particles push on each other.
-                    Now we also care about the magnetic field that particle 1 creates right where
-                    particle 2 is at (and vice‑versa).
+            We’ve already worked out how the two particles push on each other.
+            Now we also care about the magnetic field that particle 1 creates right where
+            particle 2 is at (and vice‑versa).
 
-                    1. Lorentz force on the charge – The Lorentz term is q (v × B).
-                         To evaluate it for particle 2,
-                         we must know the total magnetic field (B) at particle 2 that comes from
-                         particle 1.  That field has two parts:
+            1. Lorentz force on the charge – The Lorentz term is q (v × B).
+                To evaluate it for particle 2,
+                we must know the total magnetic field (B) at particle 2 that comes from
+                particle 1.  That field has two parts:
 
-                            a. the dipole field from particle 1’s intrinsic magnetic moment (B_dipole_from_p1)
+                a. the dipole field from particle 1’s intrinsic magnetic moment (B_dipole_from_p1)
 
-                            b. the field created by particle 1’s moving charge (Biot–Savart term, biot_savart_p1).
-                                 We add those together (B_field_from_p1_at_p2) and accumulate them into p2.B_field.
-                                 After every pair is processed, p.B_field holds the superposition of all other
-                                 particles’ contributions at that location, so calcEnergyForParticle can do
-                                 p.charge * cross(p.vel, p.B_field).
+                b. the field created by particle 1’s moving charge (Biot–Savart term, biot_savart_p1).
+                    We add those together (B_field_from_p1_at_p2) and accumulate them into p2.B_field.
+                    After every pair is processed, p.B_field holds the superposition of all other
+                    particles’ contributions at that location, so calcEnergyForParticle can do
+                    p.charge * cross(p.vel, p.B_field).
 
-                    2. Aligning the intrinsic dipole – Later, when we want the particle’s magnetic moment
-                       to point along the local field (either in the physics thread or the render thread),
-                       we need that same total field.
-                       We snapshot it into p.B_field_log and use it in the magnet-direction update
-                       (Physics.cpp:calcEnergyForParticle() or Rendering.cpp:146-164).
-                         Without accumulating the dipole and charge-induced pieces, we’d steer the moment using only part of the real field.
+            2. Aligning the intrinsic dipole – Later, when we want the particle’s magnetic moment
+                to point along the local field (either in the physics thread or the render thread),
+                we need that same total field.
+                We snapshot it into p.B_field_log and use it in the magnet-direction update
+                (Physics.cpp:calcEnergyForParticle() or Rendering.cpp:146-164).
+                Without accumulating the dipole and charge-induced pieces, we’d steer the moment using
+                only part of the real field.
 
-
-
-                4) Accumulate magnetic field contributions (dipole + moving charge) for Lorentz force & dipole
-                     alignment.
+        4) Accumulate magnetic field contributions (dipole + moving charge) for Lorentz force & dipole
+                alignment.
 
             For each particle pair we already computed both parts of the magnetic field that
             particle 1 creates at particle 2’s location: the dipole field (B_dipole_from_p1) and the
@@ -714,16 +614,16 @@ namespace
             p.min_energy = total_energy;
     }
 
-    void enforceEscapeRadius(SimulationContext &ctx, double dont_escape_radius_sq, double dont_escape_radius)
+    void enforceEscapeRadius(SimulationContext &ctx)
     {
         for (size_t i = 0; i < ctx.particles.size(); ++i)
         {
             auto &p = ctx.particles[i];
-            if (magnitude_sq(p.pos) > dont_escape_radius_sq)
+            if (magnitude_sq(p.pos) > DONT_ESCAPE_RADIUS_SQ)
             {
                 std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Setting velocity to zero.  Was: " << p.vel << "\n";
                 p.vel = {0.0, 0.0, 0.0};
-                p.pos = normalize(p.pos) * dont_escape_radius * 0.98;
+                p.pos = normalize(p.pos) * DONT_ESCAPE_RADIUS * 0.98;
             }
         }
     }
@@ -738,7 +638,6 @@ void physics_calc_thread(SimulationContext *ctx)
         double dt = ctx->time_step_duration.load();
         double sim_time = ctx->simulation_time;
 
-        // prepareParticlesForStep(*ctx, sim_time, current_phase);
         for (auto &p : ctx->particles)
         {
             p.e_force = {0, 0, 0};
@@ -760,7 +659,7 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
-                double dist_mag_sq = calcPairForces(*ctx, p1, p2, current_phase);
+                double dist_mag_sq = calcPairForces(p1, p2);
                 if (dist_mag_sq < min_dist_sq_this_step)
                 {
                     min_dist_sq_this_step = dist_mag_sq;
@@ -777,7 +676,7 @@ void physics_calc_thread(SimulationContext *ctx)
             calcEnergyForParticle(p, *ctx, dt);
         }
 
-        enforceEscapeRadius(*ctx, DONT_ESCAPE_RADIUS_SQ, DONT_ESCAPE_RADIUS);
+        enforceEscapeRadius(*ctx);
 
         sim_time += dt;
         ctx->simulation_time = sim_time;
