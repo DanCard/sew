@@ -186,9 +186,8 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
         constexpr double ACTOR_RADIUS = 0.0095;
         double actor_radius = ACTOR_RADIUS;
-        bool two_tone = false;
         RenderConfig::Geometry geo = (type == PROTON) ? RenderConfig::Geometry::Cone : RenderConfig::Geometry::Arrow;
-        p.actor = createParticleActor(p.color, actor_radius, Vec3{0.0, 1.0, 0.0}, two_tone, geo);
+        p.actor = createParticleActor(p.color, actor_radius, Vec3{0.0, 1.0, 0.0}, geo);
         TagParticleIndex(p.actor, static_cast<int>(ctx.particles.size() - 1));
         p.actor_transform = vtkSmartPointer<vtkTransform>::New();
         p.actor_transform->PostMultiply();

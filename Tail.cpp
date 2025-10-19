@@ -33,8 +33,7 @@ void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled
             p.tail_actors.pop_back();
         }
         constexpr double TAIL_ACTOR_RADIUS = 0.001;
-        bool two_tone = (p.type == PROTON);
-        vtkSmartPointer<vtkActor> tail_sphere = createParticleActor(p.color, TAIL_ACTOR_RADIUS, Vec3{0.0, 1.0, 0.0}, two_tone);
+        vtkSmartPointer<vtkActor> tail_sphere = createParticleActor(p.color, TAIL_ACTOR_RADIUS, Vec3{0.0, 1.0, 0.0});
         TagParticleIndex(tail_sphere, particle_idx);
         tail_sphere->SetPosition(scaled_pos[0], scaled_pos[1], scaled_pos[2]);
         ctx->renderer->AddActor(tail_sphere);

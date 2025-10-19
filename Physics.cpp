@@ -189,7 +189,7 @@ namespace
                         double potential_energy,
                         const Vec3 &old_velocity)
     {
-        ctx.num_file_logs += 1; // Number of times invoked.  Just for logging / debug.
+        ctx.num_detailed_logs += 1; // Number of times invoked.  Just for logging / debug.
         std::ostringstream oss;
         oss << "clamp "
             << (p.type == ELECTRON ? "E" : "P") << p.index
@@ -350,9 +350,9 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         // line << " " << (angle < 0 ? "-" : "+")
         if (ctx.particles.size() > 2)
         {
-            line << (i == prev_highest_e_idx ? " ⚡" : "") << "\n";
+            line << (i == prev_highest_e_idx ? " ⚡" : "  ");
         }
-
+        line << "\n";
         std::string particle_line = line.str();
         log_stream << particle_line << std::flush;
         appendParticleLog(p, particle_line);
@@ -364,7 +364,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         prev_highest_e_idx = curr_highest_e_idx;
     }
 
-    static int prev_mag_force_logs = 0;
+    static int prev_detailed_logs = 0;
     static long prev_logged_step_count = 0;
     const auto now = std::chrono::steady_clock::now();
     double elapsed_seconds = std::chrono::duration<double>(now - ctx.start_time).count();
@@ -373,18 +373,20 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     prev_logged_step_count = total_steps;
 
     log_stream << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
-               << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
+               << "  pe " << total_pe << "  total e " << std::setprecision(3) << total_energy;
     log_stream << "\t sim time: " << ctx.simulation_time
+               << std::scientific << std::setprecision(2)
+               << "  dt " << ctx.time_step_duration.load()
                << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s\t"
                << " n" << std::setw(5) << n_logs
                << "  stepsΔ " << (delta_steps / 1024) << "k "
-               << "  detailed logs " << (ctx.num_file_logs - prev_mag_force_logs);
+               << "  detailed logs " << (ctx.num_detailed_logs - prev_detailed_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
     {
         log_stream << "interval " << current_log_interval_ms << " ms";
     }
     log_stream << "\n";
-    prev_mag_force_logs = ctx.num_file_logs;
+    prev_detailed_logs = ctx.num_detailed_logs;
 
     const std::string log_text = log_stream.str();
     writePhysicsLog(log_text);

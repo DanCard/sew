@@ -4,11 +4,9 @@
 #include <vtkActor.h>
 #include <vtkArrowSource.h>
 #include <vtkCellArray.h>
-#include <vtkElevationFilter.h>
 #include <vtkInformation.h>
 #include <vtkInformationIntegerKey.h>
 #include <vtkLODActor.h>
-#include <vtkLookupTable.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -25,35 +23,10 @@
 #include <vtkVertex.h>
 #include <vtkConeSource.h>
 
-#include <random>
 #include <cmath>
 
 // Internal key to tag actors with particle indices
 static vtkInformationIntegerKey *PARTICLE_INDEX_KEY = vtkInformationIntegerKey::MakeKey("ParticleIndex", "AtomSim");
-
-static vtkSmartPointer<vtkLookupTable> MakeTwoToneLUT(const Vec3 &base, const Vec3 &contrast, int tableSize = 64)
-{
-    if (tableSize < 2)
-        tableSize = 2;
-    vtkNew<vtkLookupTable> lut;
-    lut->SetNumberOfTableValues(tableSize);
-    for (int i = 0; i < tableSize; ++i)
-    {
-        if (i < tableSize / 2)
-            lut->SetTableValue(i, base[0], base[1], base[2], 1.0);
-        else
-            lut->SetTableValue(i, contrast[0], contrast[1], contrast[2], 1.0);
-    }
-    lut->Build();
-    return lut.GetPointer();
-}
-
-static Vec3 random_color()
-{
-    static thread_local std::mt19937 gen{std::random_device{}()};
-    std::uniform_real_distribution<> d(0.2, 1.0);
-    return {d(gen), d(gen), d(gen)};
-}
 
 vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig &cfg)
 {
@@ -146,35 +119,8 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig &cfg)
     }
 
     vtkNew<vtkPolyDataMapper> high_lod_mapper;
-    if (cfg.twoTone && cfg.geometry == RenderConfig::Geometry::Sphere)
-    {
-        vtkNew<vtkElevationFilter> elevation;
-        elevation->SetInputConnection(geometry_port);
-        Vec3 dir = cfg.splitDir;
-        if (magnitude_sq(dir) == 0.0)
-        {
-            dir = {0.0, 1.0, 0.0};
-        }
-        Vec3 u = normalize(dir);
-        Vec3 lowP = {-u[0] * cfg.radius, -u[1] * cfg.radius, -u[2] * cfg.radius};
-        Vec3 highP = {u[0] * cfg.radius, u[1] * cfg.radius, u[2] * cfg.radius};
-        elevation->SetLowPoint(lowP[0], lowP[1], lowP[2]);
-        elevation->SetHighPoint(highP[0], highP[1], highP[2]);
-        elevation->SetScalarRange(0.0, 1.0);
-
-        Vec3 c2 = random_color();
-        vtkSmartPointer<vtkLookupTable> lut = MakeTwoToneLUT(cfg.baseColor, c2, 64);
-
-        high_lod_mapper->SetInputConnection(elevation->GetOutputPort());
-        high_lod_mapper->ScalarVisibilityOn();
-        high_lod_mapper->SetLookupTable(lut);
-        high_lod_mapper->SetScalarRange(0.0, 1.0);
-    }
-    else
-    {
-        high_lod_mapper->SetInputConnection(geometry_port);
-        high_lod_mapper->ScalarVisibilityOff();
-    }
+    high_lod_mapper->SetInputConnection(geometry_port);
+    high_lod_mapper->ScalarVisibilityOff();
 
     vtkNew<vtkPoints> points;
     points->InsertNextPoint(0, 0, 0);
@@ -212,14 +158,12 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig &cfg)
 vtkSmartPointer<vtkLODActor> createParticleActor(const Vec3 &color_rgb,
                                                  double radius,
                                                  const Vec3 &split_dir,
-                                                 bool two_tone,
                                                  RenderConfig::Geometry geometry)
 {
     RenderConfig cfg;
     cfg.baseColor = color_rgb;
     cfg.radius = radius;
     cfg.splitDir = split_dir;
-    cfg.twoTone = two_tone;
     cfg.geometry = geometry;
     return createParticleActor(cfg);
 }

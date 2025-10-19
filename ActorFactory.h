@@ -12,7 +12,6 @@ struct RenderConfig {
     Vec3 baseColor {1,1,1};
     double radius = 0.1;
     Vec3 splitDir {0.0, 1.0, 0.0};
-    bool twoTone = true;
     enum class Geometry {
         Sphere,
         Torus,
@@ -30,7 +29,6 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const RenderConfig& cfg);
 vtkSmartPointer<vtkLODActor> createParticleActor(const Vec3& color_rgb,
                                                 double radius,
                                                 const Vec3& split_dir = {0.0, 1.0, 0.0},
-                                                bool two_tone = true,
                                                 RenderConfig::Geometry geometry = RenderConfig::Geometry::Sphere);
 
 struct ForceArrowComponents
