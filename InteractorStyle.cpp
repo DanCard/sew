@@ -230,6 +230,13 @@ void KeyPressInteractorStyle::OnKeyPress()
                       << std::flush;
         }
     }
+    else if (key == "d")
+    {
+        bool enabled = !context->log_vector_details_to_console.load();
+        context->log_vector_details_to_console = enabled;
+        std::cout << "\n>>> CONSOLE VECTOR DETAILS " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n"
+                  << std::flush;
+    }
     else if (key == "bracketleft")
     {
         double interval_ms = context->base_log_interval_ms.load();

@@ -105,8 +105,9 @@ void updateUI(SimulationContext *ctx)
     }
 
     std::string dyn_log_status = ctx->dynamic_logging_enabled ? "ON" : "OFF";
+    std::string vec_detail_status = ctx->log_vector_details_to_console ? "ON" : "OFF";
     std::string controls_text =
-        "Controls: P,G,Z,L(DynLog:" + dyn_log_status + "), Up/Down(dt), '['/']'(LogInt)\n"
+        "Controls: P,G,Z,L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), Up/Down(dt), '['/']'(LogInt)\n"
                                                        "Force Arrows: Total (white), Electric (cyan), Magnetic (yellow), Dipole (orange), Moving-charge (periwinkle)";
     ctx->controls_actor->SetInput(controls_text.c_str());
 

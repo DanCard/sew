@@ -330,13 +330,6 @@ void updateParticleActors(SimulationContext *ctx)
         double mag_total = magnitude(p.mag_force_log);
         double dip_mag = magnitude(dipole_arrow_vec);
         double move_mag = magnitude(moving_arrow_vec);
-        if (mag_total > 0.0)
-        {
-            if (dip_mag > mag_total && dip_mag > 0.0)
-                dipole_arrow_vec = dipole_arrow_vec * (mag_total / dip_mag);
-            if (move_mag > mag_total && move_mag > 0.0)
-                moving_arrow_vec = moving_arrow_vec * (mag_total / move_mag);
-        }
         updateForceArrowActor(dipole_arrow_vec,
                               p.dipole_force_actor,
                               p.dipole_force_transform,

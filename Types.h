@@ -46,8 +46,6 @@ struct Particle
     // If use direct one, then will often visualize zero vector or partial zero vector.
     Vec3 e_f_from_elctrns_for_vis{0, 0, 0};
     Vec3 e_f_from_protons_for_vis{0, 0, 0};
-    Vec3 lorentz_f{0, 0, 0};
-    Vec3 lorentz_f_log{0, 0, 0};
     Vec3 moving_charge_force{0, 0, 0};
     Vec3 moving_charge_force_log{0, 0, 0};
     Vec3 B_field{0, 0, 0};
@@ -118,6 +116,7 @@ struct SimulationContext
     std::atomic<bool> log_energy_details{true};
     std::atomic<bool> log_force_details{true};
     std::atomic<bool> log_magnet_details{true};
+    std::atomic<bool> log_vector_details_to_console{false};
     std::atomic<bool> show_source_force_arrows{false};
     double sum_of_proton_charges; // Equals: num_electrons * E_CHARGE;
 
