@@ -38,14 +38,18 @@ struct Particle
     Vec3 m_force{0, 0, 0};              // Magnetic force.
     Vec3 e_force_from_elctrns{0, 0, 0}; // Only used for visualization / debug.  Doesn't affect the physics of the simulation.
     Vec3 e_force_from_protons{0, 0, 0}; // Only used for visualization / debug.
-    Vec3 e_force_log{0, 0, 0};
+    Vec3 electric_force_log{0, 0, 0};
     Vec3 mag_force_log{0, 0, 0}; // Can't use the regular m_force because that one gets zero'd out during calcs.
-                                 // This one only gets set with correct values, not zero'd.
-                                 // If use direct one, then will often visualize zero vector or partial zero vector.
+    Vec3 dipole_force{0, 0, 0};
+    Vec3 dipole_force_log{0, 0, 0};
+    // This one only gets set with correct values, not zero'd.
+    // If use direct one, then will often visualize zero vector or partial zero vector.
     Vec3 e_f_from_elctrns_for_vis{0, 0, 0};
     Vec3 e_f_from_protons_for_vis{0, 0, 0};
     Vec3 lorentz_f{0, 0, 0};
     Vec3 lorentz_f_log{0, 0, 0};
+    Vec3 moving_charge_force{0, 0, 0};
+    Vec3 moving_charge_force_log{0, 0, 0};
     Vec3 B_field{0, 0, 0};
     Vec3 B_field_log{0, 0, 0};
     double mass = 0.0;
@@ -83,10 +87,12 @@ struct Particle
     vtkSmartPointer<vtkTransform> total_electric_force_transform;
     vtkSmartPointer<vtkActor> magnetic_force_actor;
     vtkSmartPointer<vtkTransform> magnetic_force_transform;
+    vtkSmartPointer<vtkActor> dipole_force_actor;
+    vtkSmartPointer<vtkTransform> dipole_force_transform;
     vtkSmartPointer<vtkActor> magnetic_field_actor;
     vtkSmartPointer<vtkTransform> magnetic_field_transform;
-    vtkSmartPointer<vtkActor> lorentz_force_actor;
-    vtkSmartPointer<vtkTransform> lorentz_force_transform;
+    vtkSmartPointer<vtkActor> moving_charge_force_actor;
+    vtkSmartPointer<vtkTransform> moving_charge_force_transform;
     Vec3 prev_m_force_for_log{0, 0, 0};
     double prev_m_force_mag = 0.0;
     Vec3 prev_m_force_monitor{0, 0, 0};
@@ -101,9 +107,9 @@ struct SimulationContext
     std::atomic<bool> run_physics_calc_thread{true};
     std::atomic<double> time_step_duration{DEFAULT_TIME_STEP};
     double simulation_time = 0.0;
-    std::atomic<long> n_time_steps{0};          // Total number of time steps.  For logging and or debug.
-    std::atomic<long> time_steps_this_frame{0}; // For logging and or debug.
-    std::atomic<long> num_detailed_logs{0};     // Number of times we emitted detailed magnetic logging.
+    std::atomic<long> n_time_steps{0};           // Total number of time steps.  For logging and or debug.
+    std::atomic<long> time_steps_this_frame{0};  // For logging and or debug.
+    std::atomic<long> num_detailed_file_logs{0}; // Number of times we emitted detailed magnetic logging.
     std::atomic<bool> dynamic_logging_enabled{false};
     // Used when we want extra logging if particles are close
     std::atomic<double> min_particle_dist_sq{0.0};

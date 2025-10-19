@@ -317,7 +317,7 @@ void updateParticleActors(SimulationContext *ctx)
             if (p.electron_force_actor)
                 p.electron_force_actor->SetVisibility(false);
         }
-        updateForceArrowActor(p.e_force_log,
+        updateForceArrowActor(p.electric_force_log,
                               p.total_electric_force_actor,
                               p.total_electric_force_transform,
                               scaled_pos);
@@ -325,13 +325,29 @@ void updateParticleActors(SimulationContext *ctx)
                               p.total_force_actor,
                               p.total_force_transform,
                               scaled_pos);
+        Vec3 dipole_arrow_vec = p.dipole_force_log;
+        Vec3 moving_arrow_vec = p.moving_charge_force_log;
+        double mag_total = magnitude(p.mag_force_log);
+        double dip_mag = magnitude(dipole_arrow_vec);
+        double move_mag = magnitude(moving_arrow_vec);
+        if (mag_total > 0.0)
+        {
+            if (dip_mag > mag_total && dip_mag > 0.0)
+                dipole_arrow_vec = dipole_arrow_vec * (mag_total / dip_mag);
+            if (move_mag > mag_total && move_mag > 0.0)
+                moving_arrow_vec = moving_arrow_vec * (mag_total / move_mag);
+        }
+        updateForceArrowActor(dipole_arrow_vec,
+                              p.dipole_force_actor,
+                              p.dipole_force_transform,
+                              scaled_pos);
+        updateForceArrowActor(moving_arrow_vec,
+                              p.moving_charge_force_actor,
+                              p.moving_charge_force_transform,
+                              scaled_pos);
         updateForceArrowActor(p.mag_force_log,
                               p.magnetic_force_actor,
                               p.magnetic_force_transform,
-                              scaled_pos);
-        updateForceArrowActor(p.lorentz_f_log,
-                              p.lorentz_force_actor,
-                              p.lorentz_force_transform,
                               scaled_pos);
 
         if (p.magnetic_field_actor && p.magnetic_field_transform)
@@ -457,8 +473,9 @@ void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx)
         renderer->AddActor(p.total_electric_force_actor);
         renderer->AddActor(p.total_force_actor);
         renderer->AddActor(p.magnetic_force_actor);
+        renderer->AddActor(p.dipole_force_actor);
+        renderer->AddActor(p.moving_charge_force_actor);
         renderer->AddActor(p.magnetic_field_actor);
-        renderer->AddActor(p.lorentz_force_actor);
     }
     vtkNew<vtkAxesActor> axes;
     axes->SetTotalLength(8.0, 8.0, 8.0);
