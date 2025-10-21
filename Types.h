@@ -31,25 +31,27 @@ struct Particle
 {
     int index;
     ParticleType type;
+    std::string type_str;
     Vec3 pos{0, 0, 0};
     Vec3 vel{0, 0, 0};
     Vec3 total_force{0, 0, 0};
     Vec3 e_force{0, 0, 0};              // Electric force.
-    Vec3 m_force{0, 0, 0};              // Magnetic force.
     Vec3 e_force_from_elctrns{0, 0, 0}; // Only used for visualization / debug.  Doesn't affect the physics of the simulation.
     Vec3 e_force_from_protons{0, 0, 0}; // Only used for visualization / debug.
     Vec3 electric_force_log{0, 0, 0};
-    Vec3 mag_force_log{0, 0, 0}; // Can't use the regular m_force because that one gets zero'd out during calcs.
-    Vec3 dipole_force{0, 0, 0};
-    Vec3 dipole_force_log{0, 0, 0};
+    Vec3 dipole_with_moving_charge_forces{0, 0, 0};     // Forces involving magnetic dipole moment (dipole-dipole + dipole-moving_charge).
+    Vec3 dipole_with_moving_charge_forces_log{0, 0, 0}; // Can't use the regular dipole_with_moving_charge_forces because that one gets zero'd out during calcs.
+    Vec3 dipole_dipole_force{0, 0, 0};
     // This one only gets set with correct values, not zero'd.
     // If use direct one, then will often visualize zero vector or partial zero vector.
+    Vec3 dipole_dipole_force_log{0, 0, 0};
+    Vec3 lorentz_force{0, 0, 0}; // Magnetic force caused by moving charges.
+    Vec3 lorentz_force_log{0, 0, 0};
+
     Vec3 e_f_from_elctrns_for_vis{0, 0, 0};
     Vec3 e_f_from_protons_for_vis{0, 0, 0};
-    Vec3 moving_charge_force{0, 0, 0};
-    Vec3 moving_charge_force_log{0, 0, 0};
     Vec3 B_field{0, 0, 0};
-    Vec3 B_field_log{0, 0, 0};
+    Vec3 B_field_log{0, 0, 0}; // Used in updateMagnetDirectionForRender()
     double mass = 0.0;
     double charge = 0.0;
     double base_charge = 0.0; // p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
@@ -83,20 +85,20 @@ struct Particle
     vtkSmartPointer<vtkTransform> total_force_transform;
     vtkSmartPointer<vtkActor> total_electric_force_actor;
     vtkSmartPointer<vtkTransform> total_electric_force_transform;
-    vtkSmartPointer<vtkActor> magnetic_force_actor;
-    vtkSmartPointer<vtkTransform> magnetic_force_transform;
-    vtkSmartPointer<vtkActor> dipole_force_actor;
-    vtkSmartPointer<vtkTransform> dipole_force_transform;
+    vtkSmartPointer<vtkActor> dipole_with_moving_charge_forces_actor;
+    vtkSmartPointer<vtkTransform> dipole_with_moving_charge_forces_transform;
+    vtkSmartPointer<vtkActor> dipole_dipole_force_actor;
+    vtkSmartPointer<vtkTransform> dipole_dipole_force_transform;
     vtkSmartPointer<vtkActor> magnetic_field_actor;
     vtkSmartPointer<vtkTransform> magnetic_field_transform;
     vtkSmartPointer<vtkActor> moving_charge_force_actor;
     vtkSmartPointer<vtkTransform> moving_charge_force_transform;
-    Vec3 prev_m_force_for_log{0, 0, 0};
-    double prev_m_force_mag = 0.0;
-    Vec3 prev_m_force_monitor{0, 0, 0};
-    bool has_prev_m_force_sample = false;
-    int m_force_fluctuation_streak = 0;
-    bool m_force_debug_break_invoked = false;
+    Vec3 prev_dipole_forces_for_log{0, 0, 0};
+    double prev_dipole_forces_mag = 0.0;
+    Vec3 prev_dipole_forces_monitor{0, 0, 0};
+    bool has_prev_dipole_forces_sample = false;
+    int dipole_forces_fluctuation_streak = 0;
+    bool dipole_forces_debug_break_invoked = false;
 };
 
 struct SimulationContext

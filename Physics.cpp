@@ -182,7 +182,7 @@ namespace
                         double total_energy_before_clamp,
                         double kinetic_energy,
                         double potential_energy,
-                        const Vec3 &old_velocity)
+                        const Vec3 &old_vel)
     {
         ctx.num_detailed_file_logs += 1; // For logging / debug.  Exit after 10K invocations to avoid filling up disk.
         std::ostringstream oss;
@@ -193,9 +193,9 @@ namespace
             << " KE " << kinetic_energy
             << " PE " << potential_energy
             << " limit " << CLAMP_TOTAL_ENERGY
-            << " dot(r,v_old) " << dot(p.pos, old_velocity)
+            << " dot(r,v_old) " << dot(p.pos, old_vel)
             << std::defaultfloat
-            << " v old " << magnitude(old_velocity) << " →" << old_velocity
+            << " v old " << magnitude(old_vel) << " →" << old_vel
             << " v new " << magnitude(p.vel) << " →" << p.vel
             << enable_plain_vec_format
             // << " pos" << p.pos
@@ -236,25 +236,25 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         };
 
         std::ostringstream header;
-        header << (p.type == ELECTRON ? "E" : "P") << i << std::fixed
+        header << p.type_str << i << std::fixed
                << std::setw(4) << std::setprecision(0) << charge_percent << "%"
                << std::setprecision(2) << std::scientific;
         append_lines(header.str());
 
-        auto append_force_entry = [&](const std::string &label, double magnitude_value, const Vec3 &vec)
+        auto append_force_entry = [&](const std::string &label, const Vec3 &vec)
         {
-            std::string mag_str = format_exp(magnitude_value);
-            file_line << " " << label << " " << mag_str
-                      << " ⮕" << enable_compact_vec_format << vec;
+            double mag_vec = magnitude(vec);
+            std::string mag_str = format_exp(magnitude(vec));
+            file_line << " " << label << " " << mag_str << " ⮕" << enable_compact_vec_format << vec;
             cons_line << " " << label << " " << mag_str;
             if (show_vec_details)
             {
                 cons_line << " ⮕" << enable_compact_vec_format << vec;
             }
+            return mag_vec;
         };
 
-        double total_force_mag = magnitude(p.total_force);
-        append_force_entry("tot", total_force_mag, p.total_force);
+        double total_force_mag = append_force_entry("tot", p.total_force);
 
         // log the angle of a force.
         if (total_force_mag > 1e-24)
@@ -280,18 +280,14 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         if (ctx.log_coulomb_details.load())
         {
-            double e_mag = magnitude(p.electric_force_log);
-            append_force_entry("elF", e_mag, p.electric_force_log);
+            append_force_entry("elF", p.electric_force_log);
         }
 
         if (ctx.log_magnet_details.load())
         {
-            double m_mag = magnitude(p.mag_force_log);
-            append_force_entry("maF", m_mag, p.mag_force_log);
-            double moving_mag = magnitude(p.moving_charge_force_log);
-            append_force_entry("mmov", moving_mag, p.moving_charge_force_log);
-            double dip_mag = magnitude(p.dipole_force_log);
-            append_force_entry("dip", dip_mag, p.dipole_force_log);
+            append_force_entry("dipo", p.dipole_dipole_force_log);
+            append_force_entry("dimo", p.dipole_with_moving_charge_forces_log);
+            append_force_entry("move", p.lorentz_force_log);
         }
 
         double vel_mag = magnitude(p.vel);
@@ -372,15 +368,16 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         std::ostringstream log_count;
         log_count << " n" << std::setw(4) << n_logs << "\n";
         append_lines(log_count.str());
+        std::string cons_line_str = cons_line.str();
         std::string file_line_str = file_line.str();
-        writePerParticleLog(file_line_str, p);
+        writePerParticleLog(cons_line_str, p);
         writeAllParticleLog(file_line_str);
         std::cout << cons_line.str() << std::flush;
 
         p.n_clamped = 0;
         p.max_energy = -100;
         p.min_energy = 100;
-        p.prev_m_force_for_log = p.mag_force_log;
+        p.prev_dipole_forces_for_log = p.dipole_with_moving_charge_forces_log;
     }
     prev_highest_energy_idx = curr_highest_energy_idx;
 
@@ -420,6 +417,7 @@ namespace
     constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 4; // A cheat for digital errors of gaining energy.
     constexpr double DONT_ESCAPE_RADIUS_SQ = DONT_ESCAPE_RADIUS * DONT_ESCAPE_RADIUS;
 
+    // #if !USE_REFACTORED_MAGNETIC_FORCES
     double calcPairForces(Particle &p1, Particle &p2, SimulationContext &ctx)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
@@ -451,64 +449,103 @@ namespace
         }
 
         /*
+            -------------------------------------------------------------------------
             2) Magnetic dipole–dipole interaction between intrinsic magnetic moments.
+            -------------------------------------------------------------------------
         */
-        Vec3 magnet_1_vec = p1.magnet_dir * p1.magnet_strength;
-        Vec3 magnet_2_vec = p2.magnet_dir * p2.magnet_strength;
+        // Magnetic dipole moment vectors for each particle (μ = direction × strength). These represent
+        // the intrinsic magnetic orientations that drive dipole–dipole coupling.
+        Vec3 p1_dipole_moment = p1.magnet_dir * p1.magnet_strength;
+        Vec3 p2_dipole_moment = p2.magnet_dir * p2.magnet_strength;
 
-        double m1_dot_r = dot(magnet_1_vec, unit_dist_vec);
-        double m2_dot_r = dot(magnet_2_vec, unit_dist_vec);
-        double m1_dot_m2 = dot(magnet_1_vec, magnet_2_vec);
+        // Project each dipole moment onto the line connecting the particles so we can decompose the
+        // interaction into parallel and perpendicular components.
+        double p1_moment_projection_onto_r_hat = dot(p1_dipole_moment, unit_dist_vec);
+        double p2_moment_projection_onto_r_hat = dot(p2_dipole_moment, unit_dist_vec);
+        double mutual_dipole_dot_product = dot(p1_dipole_moment, p2_dipole_moment);
 
-        double dist_mag_pow_4 = dist_mag_squared_safe * dist_mag_squared_safe;
-        double force_scalar_prefix = (3.0 * K_MAGNETIC) / dist_mag_pow_4;
+        // The classical dipole–dipole force scales as 1 / r⁴.  Use the softened squared distance to keep
+        // the derivative continuous near r → 0 and avoid numerical blow-ups during close encounters.
+        double softened_distance_to_the_fourth = dist_mag_squared_safe * dist_mag_squared_safe;
+        double dipole_force_scalar_multiplier = (3.0 * K_MAGNETIC) / softened_distance_to_the_fourth;
 
-        Vec3 force_component_1 = magnet_2_vec * m1_dot_r;
-        Vec3 force_component_2 = magnet_1_vec * m2_dot_r;
-        Vec3 force_component_3 = unit_dist_vec * m1_dot_m2;
-        Vec3 force_component_4 = unit_dist_vec * (-5.0 * m1_dot_r * m2_dot_r);
-        Vec3 force_components_sum = force_component_1 + force_component_2 + force_component_3 + force_component_4;
+        // Break the analytic expression for the dipole force into well-named pieces so the algebra is
+        // easier to verify.  See, e.g., Jackson (3rd ed.) eq. 5.58 for the full derivation.
+        Vec3 dipole_force_component_from_p2_moment = p2_dipole_moment * p1_moment_projection_onto_r_hat;
+        Vec3 dipole_force_component_from_p1_moment = p1_dipole_moment * p2_moment_projection_onto_r_hat;
+        Vec3 dipole_force_component_from_mutual_alignment = unit_dist_vec * mutual_dipole_dot_product;
+        Vec3 dipole_force_component_from_parallel_cancellation =
+            unit_dist_vec *
+            (-5.0 * p1_moment_projection_onto_r_hat * p2_moment_projection_onto_r_hat);
+        Vec3 net_dipole_force_components =
+            dipole_force_component_from_p2_moment + dipole_force_component_from_p1_moment +
+            dipole_force_component_from_mutual_alignment + dipole_force_component_from_parallel_cancellation;
 
-        Vec3 magnetic_force_on_p2 = force_components_sum * force_scalar_prefix;
-        p1.m_force -= magnetic_force_on_p2;
-        p2.m_force += magnetic_force_on_p2;
-        p1.dipole_force -= magnetic_force_on_p2;
-        p2.dipole_force += magnetic_force_on_p2;
+        Vec3 dipole_force_on_p2 = net_dipole_force_components * dipole_force_scalar_multiplier;
+        p1.dipole_dipole_force -= dipole_force_on_p2;
+        p2.dipole_dipole_force += dipole_force_on_p2;
 
         /*
             3) Force on each dipole due to the magnetic field generated by the partner's moving charge.
+
+            https://en.wikipedia.org/wiki/Biot%E2%80%93Savart_law#Point_charge_at_constant_vel
         */
-        double distance_mag_cubed_safe = distance_mag * dist_mag_squared_safe;
-        double inv_distance_cubed_safe = 1.0 / distance_mag_cubed_safe;
+        double softened_distance_cubed = distance_mag * dist_mag_squared_safe;
+        double inverse_softened_distance_cubed = 1.0 / softened_distance_cubed;
 
-        Vec3 mu2_cross_v1 = cross(magnet_2_vec, p1.vel);
-        double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec);
-        double charge_prefactor_p1 = K_MAGNETIC * p1.charge * inv_distance_cubed_safe;
-        Vec3 charge_force_on_p2_from_p1_charge = (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_prefactor_p1;
-        p2.m_force += charge_force_on_p2_from_p1_charge;
-        p1.m_force -= charge_force_on_p2_from_p1_charge;
-        p2.moving_charge_force += charge_force_on_p2_from_p1_charge;
-        p1.moving_charge_force -= charge_force_on_p2_from_p1_charge;
+        // Lorentz force contribution on particle 2 coming from particle 1's moving charge.  The term
+        // μ₂ × v₁ estimates the magnetic field generated by particle 1 as seen by particle 2.
+        Vec3 p2_dipole_cross_p1_vel = cross(p2_dipole_moment, p1.vel);
+        double p2_dipole_cross_vel_projection = dot(p2_dipole_cross_p1_vel, unit_dist_vec);
+        double charge_field_strength_from_p1 = K_MAGNETIC * p1.charge * inverse_softened_distance_cubed;
+        Vec3 charge_force_on_p2_from_p1_charge = (p2_dipole_cross_p1_vel - 3.0 * p2_dipole_cross_vel_projection * unit_dist_vec) * charge_field_strength_from_p1;
+        p2.dipole_with_moving_charge_forces += charge_force_on_p2_from_p1_charge;
+        p1.dipole_with_moving_charge_forces -= charge_force_on_p2_from_p1_charge;
 
-        Vec3 unit_dist_vec_2_to_1 = -1.0 * unit_dist_vec;
-        Vec3 mu1_cross_v2 = cross(magnet_1_vec, p2.vel);
-        double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_dist_vec_2_to_1);
-        double charge_prefactor_p2 = K_MAGNETIC * p2.charge * inv_distance_cubed_safe;
-        Vec3 charge_force_on_p1_from_p2_charge = (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_dist_vec_2_to_1) * charge_prefactor_p2;
-        p1.m_force += charge_force_on_p1_from_p2_charge;
-        p2.m_force -= charge_force_on_p1_from_p2_charge;
-        p1.moving_charge_force += charge_force_on_p1_from_p2_charge;
-        p2.moving_charge_force -= charge_force_on_p1_from_p2_charge;
+        // Repeat the same logic for the reciprocal force on particle 1 due to particle 2's velocity.
+        Vec3 unit_vec_from_p2_to_p1 = -1.0 * unit_dist_vec;
+        Vec3 p1_dipole_cross_p2_vel = cross(p1_dipole_moment, p2.vel);
+        double p1_dipole_cross_vel_projection =
+            dot(p1_dipole_cross_p2_vel, unit_vec_from_p2_to_p1);
+        double charge_field_strength_from_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
+        Vec3 charge_force_on_p1_from_p2_charge = (p1_dipole_cross_p2_vel - 3.0 * p1_dipole_cross_vel_projection * unit_vec_from_p2_to_p1) * charge_field_strength_from_p2;
+        p1.dipole_with_moving_charge_forces += charge_force_on_p1_from_p2_charge;
+        p2.dipole_with_moving_charge_forces -= charge_force_on_p1_from_p2_charge;
+
+        {
+            double dipole_force_on_p2_magnitude = magnitude(dipole_force_on_p2);
+            double pair_force_ratio = abs(dipole_force_on_p2_magnitude / magnitude(p1.dipole_with_moving_charge_forces));
+            std::ostringstream detail;
+            detail << "mag-detail pair "
+                   << p1.type_str << p1.index << "↔" << p2.type_str << p2.index
+                   << std::scientific << std::setprecision(2) << enable_plain_vec_format
+                   << "\t dist_mag_squared_safe " << std::sqrt(dist_mag_squared_safe)
+                   << "\t ratio(dipole/move) " << pair_force_ratio
+                   << "\n \t r̂ " << unit_dist_vec
+                   << "\t μ1 " << magnitude(p1_dipole_moment) << " ⮕" << p1_dipole_moment
+                   << "\t μ2 " << magnitude(p2_dipole_moment) << " ⮕" << p2_dipole_moment
+                   << "\n\tcomponents c1 " << magnitude(dipole_force_component_from_p2_moment) << " ⮕" << dipole_force_component_from_p2_moment
+                   << "   c2 " << magnitude(dipole_force_component_from_p1_moment) << " ⮕" << dipole_force_component_from_p1_moment
+                   << "   c3 " << magnitude(dipole_force_component_from_mutual_alignment) << " ⮕" << dipole_force_component_from_mutual_alignment
+                   << "   c4 " << magnitude(dipole_force_component_from_parallel_cancellation) << " ⮕" << dipole_force_component_from_parallel_cancellation
+                   << "\n  net_dipole_force_components " << magnitude(net_dipole_force_components) << " ⮕" << net_dipole_force_components
+                   << "\t dipole_force_scalar_multiplier " << dipole_force_scalar_multiplier
+                   << "\n  dipole_force_on_p2 " << magnitude(dipole_force_on_p2) << " ⮕" << dipole_force_on_p2
+                   << "\n\t\t steps " << ctx.n_time_steps.load()
+                   << "\n";
+            auto out_str = detail.str();
+            writePhysicsDetailedLog(out_str);
+            // std::cout << out_str << std::flush;
+        }
 
         /*
             We’ve already worked out how the two particles push on each other.
             Now we also care about the magnetic field that particle 1 creates right where
             particle 2 is at (and vice‑versa).
 
-            1. Lorentz force on the charge – The Lorentz term is q (v × B).
-                To evaluate it for particle 2,
-                we must know the total magnetic field (B) at particle 2 that comes from
-                particle 1.  That field has two parts:
+            1. Lorentz force on the charge – The Lorentz term is q (v × B). To evaluate it for particle 2,
+               we must know the total magnetic field (B) at particle 2 that comes from particle 1.
+               That field has two parts:
 
                 a. the dipole field from particle 1’s intrinsic magnetic moment (B_dipole_from_p1)
 
@@ -541,24 +578,24 @@ namespace
             Build the total magnetic field at each particle, combining dipole and moving-charge components,
             and that this total drives both the Lorentz forces and the dipole orientation logic.
         */
-        Vec3 term1_B1 = 3.0 * m1_dot_r * unit_dist_vec;
-        Vec3 B_dipole_from_p1 = (K_MAGNETIC / distance_mag_cubed_safe) * (term1_B1 - magnet_1_vec);
-        Vec3 biot_savart_p1 = (K_MAGNETIC * p1.charge / dist_mag_squared_safe) * cross(p1.vel, unit_dist_vec);
-        Vec3 B_field_from_p1_at_p2 = B_dipole_from_p1 + biot_savart_p1;
-        p2.B_field = p2.B_field + B_field_from_p1_at_p2;
+        Vec3 dipole_field_projection_from_p1 = 3.0 * p1_moment_projection_onto_r_hat * unit_dist_vec;
+        Vec3 dipole_B_field_from_p1 = (K_MAGNETIC / softened_distance_cubed) *
+                                      (dipole_field_projection_from_p1 - p1_dipole_moment);
+        Vec3 biot_savart_field_from_p1 = (K_MAGNETIC * p1.charge / dist_mag_squared_safe) * cross(p1.vel, unit_dist_vec);
+        Vec3 total_mag_field_from_p1_at_p2 = dipole_B_field_from_p1 + biot_savart_field_from_p1;
+        p2.B_field += total_mag_field_from_p1_at_p2;
 
-        Vec3 term1_B2 = 3.0 * m2_dot_r * unit_dist_vec_2_to_1;
-        Vec3 B_dipole_from_p2 = (K_MAGNETIC / distance_mag_cubed_safe) * (term1_B2 - magnet_2_vec);
-        Vec3 biot_savart_p2 = (K_MAGNETIC * p2.charge / dist_mag_squared_safe) * cross(p2.vel, unit_dist_vec_2_to_1);
-        Vec3 B_field_from_p2_at_p1 = B_dipole_from_p2 + biot_savart_p2;
-        p1.B_field = p1.B_field + B_field_from_p2_at_p1;
+        Vec3 dipole_field_projection_from_p2 = 3.0 * p2_moment_projection_onto_r_hat * unit_vec_from_p2_to_p1;
+        Vec3 dipole_B_field_from_p2 = (K_MAGNETIC / softened_distance_cubed) *
+                                      (dipole_field_projection_from_p2 - p2_dipole_moment);
+        Vec3 biot_savart_field_from_p2 = (K_MAGNETIC * p2.charge / dist_mag_squared_safe) * cross(p2.vel, unit_vec_from_p2_to_p1);
+        Vec3 total_B_field_from_p2_at_p1 = dipole_B_field_from_p2 + biot_savart_field_from_p2;
+        p1.B_field += total_B_field_from_p2_at_p1;
 
+#if used
         {
-            double magnetic_force_mag = magnitude(magnetic_force_on_p2);
-            double moving_force_p2_mag = magnitude(charge_force_on_p2_from_p1_charge);
-            double pair_force_ratio = (moving_force_p2_mag > 0.0) ? (magnetic_force_mag / moving_force_p2_mag)
-                                                                  : std::numeric_limits<double>::infinity();
-
+            double dipole_force_on_p2_magnitude = magnitude(dipole_force_on_p2);
+            double pair_force_ratio = abs(dipole_force_on_p2_magnitude / magnitude(p1.dipole_with_moving_charge_forces));
             std::ostringstream detail;
             detail << "mag-detail pair "
                    << (p1.type == ELECTRON ? "E" : "P") << p1.index
@@ -568,51 +605,48 @@ namespace
                    << "\t dist_mag_squared_safe " << std::sqrt(dist_mag_squared_safe)
                    << "\t ratio(dipole/move) " << pair_force_ratio
                    << "\n \t r̂ " << unit_dist_vec
-                   << "\t magnet_1_vec " << magnitude(magnet_1_vec) << " ⮕" << magnet_1_vec
-                   << "\t magnet_2_vec " << magnitude(magnet_2_vec) << " ⮕" << magnet_2_vec
-                   << "\n\tcomponents c1 " << magnitude(force_component_1) << " ⮕" << force_component_1
-                   << "   c2 " << magnitude(force_component_2) << " ⮕" << force_component_2
-                   << "   c3 " << magnitude(force_component_3) << " ⮕" << force_component_3
-                   << "   c4 " << magnitude(force_component_4) << " ⮕" << force_component_4
-                   << "\n  force_components_sum " << magnitude(force_components_sum) << " ⮕" << force_components_sum
-                   << "\t scalar " << force_scalar_prefix
-                   << "\n  magnetic_force_on_p2 (dipole_force_on_p2) " << magnitude(magnetic_force_on_p2) << " ⮕" << magnetic_force_on_p2
-                   << "\n  charge_force_on_p2_from_p1_charge (moving_charge_force_on_p2) " << magnitude(charge_force_on_p2_from_p1_charge) << " ⮕" << charge_force_on_p2_from_p1_charge
-                   << "\n  charge_force_on_p1_from_p2_charge (moving_charge_force_on_p1) " << magnitude(charge_force_on_p1_from_p2_charge) << " ⮕" << charge_force_on_p1_from_p2_charge
-                   << "\n  B_dipole_from_p1 (B@p2) " << magnitude(B_dipole_from_p1) << " ⮕" << B_dipole_from_p1
-                   << "   biot_savart_p1 (move) " << magnitude(biot_savart_p1) << " ⮕" << biot_savart_p1
-                   << "   B_field_from_p1_at_p2 (total) " << magnitude(B_field_from_p1_at_p2) << " ⮕" << B_field_from_p1_at_p2
-                   << "\n  B_dipole_from_p2 (B@p1) " << magnitude(B_dipole_from_p2) << " ⮕" << B_dipole_from_p2
-                   << "   biot_savart_p2 (move) " << magnitude(biot_savart_p2) << " ⮕" << biot_savart_p2
-                   << "   B_field_from_p2_at_p1 (total) " << magnitude(B_field_from_p2_at_p1) << " ⮕" << B_field_from_p2_at_p1
+                   << "\t μ1 " << magnitude(p1_dipole_moment) << " ⮕" << p1_dipole_moment
+                   << "\t μ2 " << magnitude(p2_dipole_moment) << " ⮕" << p2_dipole_moment
+                   << "\n\tcomponents c1 " << magnitude(dipole_force_component_from_p2_moment) << " ⮕" << dipole_force_component_from_p2_moment
+                   << "   c2 " << magnitude(dipole_force_component_from_p1_moment) << " ⮕" << dipole_force_component_from_p1_moment
+                   << "   c3 " << magnitude(dipole_force_component_from_mutual_alignment) << " ⮕" << dipole_force_component_from_mutual_alignment
+                   << "   c4 " << magnitude(dipole_force_component_from_parallel_cancellation) << " ⮕" << dipole_force_component_from_parallel_cancellation
+                   << "\n  net_dipole_force_components " << magnitude(net_dipole_force_components) << " ⮕" << net_dipole_force_components
+                   << "\t dipole_force_scalar_multiplier " << dipole_force_scalar_multiplier
+                   << "\n  dipole_force_on_p2 " << magnitude(dipole_force_on_p2) << " ⮕" << dipole_force_on_p2
+                   << "\n  dipole_B_field_from_p1 " << magnitude(dipole_B_field_from_p1) << " ⮕" << dipole_B_field_from_p1
+                   << "   biot_savart_field_from_p1 " << magnitude(biot_savart_field_from_p1) << " ⮕" << biot_savart_field_from_p1
+                   << "   total_mag_field_from_p1_at_p2 " << magnitude(total_mag_field_from_p1_at_p2) << " ⮕" << total_mag_field_from_p1_at_p2
+                   << "\n  dipole_B_field_from_p2 " << magnitude(dipole_B_field_from_p2) << " ⮕" << dipole_B_field_from_p2
+                   << "   biot_savart_field_from_p2 " << magnitude(biot_savart_field_from_p2) << " ⮕" << biot_savart_field_from_p2
+                   << "   total_B_field_from_p2_at_p1 " << magnitude(total_B_field_from_p2_at_p1) << " ⮕" << total_B_field_from_p2_at_p1
                    << "\n\t\t steps " << ctx.n_time_steps.load()
                    << "\n";
             auto out_str = detail.str();
             writePhysicsDetailedLog(out_str);
-            std::cout << out_str << std::flush;
+            // std::cout << out_str << std::flush;
         }
-
+#endif
         return dist_mag_sq;
     }
 
     // Also calc magnetic dipole direction
     void calcEnergyForParticle(Particle &p, SimulationContext &ctx, double dt)
     {
-        p.total_force = p.e_force + p.m_force;
+        p.total_force = p.e_force + p.dipole_with_moving_charge_forces;
         p.electric_force_log = p.e_force;
-        p.mag_force_log = p.m_force;
-        p.dipole_force_log = p.dipole_force;
+        p.dipole_with_moving_charge_forces_log = p.dipole_with_moving_charge_forces;
+        p.dipole_dipole_force_log = p.dipole_dipole_force;
 
         p.B_field_log = p.B_field;
 
         // Why is dipole force so large?
         {
-            double mag_force_mag = magnitude(p.mag_force_log);
-            double dipole_force_mag = magnitude(p.dipole_force_log);
-            if (dipole_force_mag > 0.0)
+            double dipole_forces_magnitude = magnitude(p.dipole_with_moving_charge_forces_log);
+            double dipole_force_mag = magnitude(p.dipole_dipole_force_log);
+            if (dipole_force_mag > 0.0 && dipole_forces_magnitude > 0)
             {
-                double ratio = (mag_force_mag > 0.0) ? (dipole_force_mag / mag_force_mag)
-                                                     : std::numeric_limits<double>::infinity();
+                double ratio = dipole_force_mag / dipole_forces_magnitude;
                 constexpr double DIPOLE_FORCE_ANOMALY_RATIO = 10.0;
                 if (ratio > DIPOLE_FORCE_ANOMALY_RATIO)
                 {
@@ -620,13 +654,13 @@ namespace
                     {
                         ctx.num_detailed_file_logs += 1;
                         std::ostringstream oss;
-                        oss << "dipole-force-anomaly "
-                            << (p.type == ELECTRON ? "E" : "P") << p.index
-                            << " p.dipole_force_log " << magnitude(p.dipole_force_log) << " ⮕" << p.dipole_force_log
-                            << " mag_total " << mag_force_mag
+                        oss << "dipole-force-anomaly\n"
+                            << (p.type == ELECTRON ? "E" : "P") << p.index << std::scientific << std::setprecision(1)
+                            << " p.dipole_dipole_force_log " << magnitude(p.dipole_dipole_force_log) << " ⮕" << p.dipole_dipole_force_log
+                            << " dipole_forces_magnitude (total) " << dipole_forces_magnitude
+                            << " p.dipole_with_moving_charge_forces_log " << p.dipole_with_moving_charge_forces_log
                             << " ratio " << ratio
-                            << " mag_vec " << p.mag_force_log
-                            << " moving_charge_mag " << magnitude(p.moving_charge_force_log)
+                            << " p.moving_charge_force_log " << magnitude(p.lorentz_force_log) << "\n"
                             << " sim_time " << ctx.simulation_time
                             << " steps " << ctx.n_time_steps.load()
                             << "\n";
@@ -684,8 +718,8 @@ namespace
                 {
                     if (total_energy > CLAMP_TOTAL_ENERGY)
                     {
-                        Vec3 old_velocity = p.vel;
-                        Vec3 vel_unit_vec = normalize(old_velocity);
+                        Vec3 old_vel = p.vel;
+                        Vec3 vel_unit_vec = normalize(old_vel);
                         double vel_scale_clamp = CLAMP_TOTAL_ENERGY / total_energy;
                         p.vel = vel_unit_vec * vel_scale_clamp;
                         p.clamped = true;
@@ -695,7 +729,7 @@ namespace
                                        total_energy,
                                        ke,
                                        pe,
-                                       old_velocity);
+                                       old_vel);
                     }
                 }
             }
@@ -705,6 +739,7 @@ namespace
         if (total_energy < p.min_energy)
             p.min_energy = total_energy;
     }
+    // #endif
 
     void enforceEscapeRadius(SimulationContext &ctx)
     {
@@ -719,6 +754,374 @@ namespace
             }
         }
     }
+
+    /*
+        MAGNETIC FORCE CALCULATIONS
+        ===========================
+
+        This implementation explicitly separates all FOUR magnetic interactions between two particles:
+
+        Each particle has TWO sources of magnetic fields:
+            A) Intrinsic magnetic dipole moment (μ = magnet_dir × magnet_strength)
+            B) Magnetic field from moving charge (Biot-Savart law: B = (μ₀/4π) × (q v × r̂) / r²)
+
+        Therefore, for each particle pair, we need FOUR force calculations:
+
+        1) DIPOLE → DIPOLE interaction
+           Force between the two intrinsic magnetic moments
+           F ∝ (μ₁·μ₂)/r⁴ with angular dependencies
+
+        2) DIPOLE → MOVING CHARGE interaction
+           Force on particle 1's dipole from the B-field created by particle 2's moving charge
+           F = ∇(μ₁ · B₂_moving_charge)
+
+        3) MOVING CHARGE → DIPOLE interaction
+           Force on particle 2's moving charge from the B-field created by particle 1's dipole
+           This is the Lorentz force: F = q₂(v₂ × B₁_dipole)
+
+        4) MOVING CHARGE → MOVING CHARGE interaction
+           Lorentz force on particle 2's moving charge from particle 1's moving charge B-field
+           F = q₂(v₂ × B₁_moving_charge)
+
+        Note: Interactions 3 and 4 are computed in two steps:
+              - In calcPairForces_refactored: accumulate B-field contributions into p.B_field
+              - In calcEnergyForParticle_refactored: apply Lorentz force F = q(v × B_total)
+    */
+
+    double calcPairForces_refactored(Particle &p1, Particle &p2, SimulationContext &ctx)
+    {
+        Vec3 dist_vec = p2.pos - p1.pos;
+        double dist_mag_sq = magnitude_sq(dist_vec);
+
+        /*
+            ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
+        */
+        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-26;
+        double dist_mag_squared_safe = dist_mag_sq + FORCE_SOFTENING_FACTOR_SQ;
+        double distance_mag = std::sqrt(dist_mag_squared_safe);
+        Vec3 unit_dist_vec = dist_vec / distance_mag;
+
+        double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_mag_squared_safe;
+        Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
+
+        p1.e_force = p1.e_force - e_force_vec;
+        p2.e_force = p2.e_force + e_force_vec;
+
+        // Track force sources for visualization
+        Vec3 force_on_p1 = e_force_vec * -1.0;
+        Vec3 force_on_p2 = e_force_vec;
+        if (p2.type == PROTON)
+        {
+            p1.e_force_from_protons += force_on_p1;
+            p2.e_force_from_protons += force_on_p2;
+        }
+        else
+        {
+            p1.e_force_from_elctrns += force_on_p1;
+            p2.e_force_from_elctrns += force_on_p2;
+        }
+
+        /*
+            MAGNETIC INTERACTION 1 of 4: DIPOLE ↔ DIPOLE
+            =============================================
+            Force between the intrinsic magnetic dipole moments of both particles.
+
+            Symbol definitions:
+            - μ (mu) = magnetic dipole moment vector of a particle (units: A·m² or J/T)
+                       In code: μ = direction × strength
+                       Example: p1_dipole_moment = p1.magnet_dir × p1.magnet_strength
+                       https://en.wikipedia.org/wiki/Magnetic_dipole#Magnetic_moment
+            - μ₀ (mu-naught) = magnetic constant (permeability of free space)
+                               In code: K_MAGNETIC = μ₀/(4π) = 10⁻⁷ H/m
+
+            Force formula: F = (3μ₀/4πr⁴) × [terms involving μ₁, μ₂, and r̂]
+
+            This is the classic magnetic dipole-dipole interaction.
+            Reference: Jackson, "Classical Electrodynamics" 3rd ed., eq. 5.58
+            https://en.wikipedia.org/wiki/Magnetic_dipole#Forces_between_two_magnetic_dipoles
+        */
+        Vec3 p1_dipole_moment = p1.magnet_dir * p1.magnet_strength;
+        Vec3 p2_dipole_moment = p2.magnet_dir * p2.magnet_strength;
+
+        double p1_moment_dot_rhat = dot(p1_dipole_moment, unit_dist_vec);
+        double p2_moment_dot_rhat = dot(p2_dipole_moment, unit_dist_vec);
+        double mu1_dot_mu2 = dot(p1_dipole_moment, p2_dipole_moment);
+
+        double softened_distance_to_the_fourth = dist_mag_squared_safe * dist_mag_squared_safe;
+        double dipole_force_prefactor = (3.0 * K_MAGNETIC) / softened_distance_to_the_fourth;
+
+        // Force components from dipole-dipole interaction (see Jackson EM, eq. 5.58)
+        Vec3 dipole_component_1 = p2_dipole_moment * p1_moment_dot_rhat;
+        Vec3 dipole_component_2 = p1_dipole_moment * p2_moment_dot_rhat;
+        Vec3 dipole_component_3 = unit_dist_vec * mu1_dot_mu2;
+        Vec3 dipole_component_4 = unit_dist_vec * (-5.0 * p1_moment_dot_rhat * p2_moment_dot_rhat);
+
+        Vec3 net_dipole_components = dipole_component_1 + dipole_component_2 +
+                                     dipole_component_3 + dipole_component_4;
+
+        Vec3 dipole_dipole_force_on_p2 = net_dipole_components * dipole_force_prefactor;
+
+        p1.dipole_dipole_force -= dipole_dipole_force_on_p2;
+        p2.dipole_dipole_force += dipole_dipole_force_on_p2;
+
+        /*
+            MAGNETIC INTERACTION 2 and 3 of 4: DIPOLE ↔ MOVING CHARGE B-FIELD
+            ============================================================
+            Force on each particle's DIPOLE due to the B-field from the other particle's MOVING CHARGE.
+
+            Symbol definitions:
+            - μ (mu) = magnetic dipole moment vector of a particle (units: A·m² or J/T)
+                       In code: p1_dipole_moment = p1.magnet_dir × p1.magnet_strength
+                       https://en.wikipedia.org/wiki/Magnetic_dipole#Magnetic_moment
+
+            - μ₀ (mu-naught) = magnetic constant (permeability of free space) ≈ 1.257×10⁻⁶ H/m
+                               In code: K_MAGNETIC = μ₀/(4π) = 10⁻⁷ H/m
+                               https://en.wikipedia.org/wiki/Vacuum_permeability
+
+            The magnetic field from a moving point charge (Biot-Savart law):
+                B = (μ₀/4π) × (q v × r̂) / r²
+
+            Force on a magnetic dipole in a non-uniform field:
+                F = ∇(μ · B)
+
+            For a dipole μ₂ in the field B₁ from particle 1's moving charge:
+                F₂ = (μ₀/4π) × (q₁/r³) × [3(μ₂ × v₁)·r̂ r̂ - (μ₂ × v₁)]
+
+            References:
+            https://en.wikipedia.org/wiki/Biot%E2%80%93Savart_law#Point_charge_at_constant_vel
+
+            https://en.wikipedia.org/wiki/Magnetic_dipole#Forces_between_two_magnetic_dipoles
+        */
+        double softened_distance_cubed = distance_mag * dist_mag_squared_safe;
+        double inverse_softened_distance_cubed = 1.0 / softened_distance_cubed;
+
+        // Force on p2's dipole from p1's moving charge B-field
+        Vec3 mu2_cross_v1 = cross(p2_dipole_moment, p1.vel);
+        double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec);
+        double charge_field_coeff_p1 = K_MAGNETIC * p1.charge * inverse_softened_distance_cubed;
+        Vec3 dipole_force_on_p2_from_p1_moving_charge =
+            (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_field_coeff_p1;
+
+        p2.dipole_with_moving_charge_forces += dipole_force_on_p2_from_p1_moving_charge;
+        p1.dipole_with_moving_charge_forces -= dipole_force_on_p2_from_p1_moving_charge;
+
+        // Force on p1's dipole from p2's moving charge B-field
+        Vec3 unit_vec_from_p2_to_p1 = -1.0 * unit_dist_vec;
+        Vec3 mu1_cross_v2 = cross(p1_dipole_moment, p2.vel);
+        double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_vec_from_p2_to_p1);
+        double charge_field_coeff_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
+        Vec3 dipole_force_on_p1_from_p2_moving_charge =
+            (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
+
+        p1.dipole_with_moving_charge_forces += dipole_force_on_p1_from_p2_moving_charge;
+        p2.dipole_with_moving_charge_forces -= dipole_force_on_p1_from_p2_moving_charge;
+
+        /*
+            MAGNETIC INTERACTIONS 4 of 4: MOVING CHARGES ↔ MAGNETIC FIELDS
+            =============================================================
+            These are Lorentz forces: F = q(v × B)
+
+            Interaction 4: Force on moving charge from MOVING CHARGE B-field
+
+            Symbol definitions:
+            - μ (mu) = magnetic dipole moment vector (units: A·m² or J/T)
+            - μ₀ (mu-naught) = magnetic constant, K_MAGNETIC = μ₀/(4π) = 10⁻⁷ H/m
+            - q = electric charge (Coulombs)
+            - v = velocity (m/s)
+            - B = magnetic field (Tesla)
+
+            We accumulate the total B-field at each particle location here,
+            then apply the Lorentz force in calcEnergyForParticle_refactored.
+
+            B-field from a magnetic dipole at distance r:
+                B_dipole = (μ₀/4πr³) × [3(μ·r̂)r̂ - μ]
+
+            B-field from a moving charge (Biot-Savart):
+                B_charge = (μ₀/4π) × (q/r²) × (v × r̂)
+
+            Reference: https://en.wikipedia.org/wiki/Lorentz_force
+        */
+
+        // B-field at p2's location from p1's dipole
+        Vec3 dipole_field_projection_from_p1 = 3.0 * p1_moment_dot_rhat * unit_dist_vec;
+        Vec3 B_dipole_from_p1_at_p2 = (K_MAGNETIC / softened_distance_cubed) *
+                                      (dipole_field_projection_from_p1 - p1_dipole_moment);
+
+        // B-field at p2's location from p1's moving charge (Biot-Savart)
+        Vec3 B_biot_savart_from_p1_at_p2 = (K_MAGNETIC * p1.charge / dist_mag_squared_safe) *
+                                           cross(p1.vel, unit_dist_vec);
+
+        // Total B-field at p2 from p1 (both dipole and moving charge contributions)
+        Vec3 B_total_from_p1_at_p2 = B_dipole_from_p1_at_p2 + B_biot_savart_from_p1_at_p2;
+        p2.B_field += B_total_from_p1_at_p2;
+
+        // B-field at p1's location from p2's dipole
+        Vec3 dipole_field_projection_from_p2 = 3.0 * p2_moment_dot_rhat * unit_vec_from_p2_to_p1;
+        Vec3 B_dipole_from_p2_at_p1 = (K_MAGNETIC / softened_distance_cubed) *
+                                      (dipole_field_projection_from_p2 - p2_dipole_moment);
+
+        // B-field at p1's location from p2's moving charge (Biot-Savart)
+        Vec3 B_biot_savart_from_p2_at_p1 = (K_MAGNETIC * p2.charge / dist_mag_squared_safe) *
+                                           cross(p2.vel, unit_vec_from_p2_to_p1);
+
+        // Total B-field at p1 from p2 (both dipole and moving charge contributions)
+        Vec3 B_total_from_p2_at_p1 = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
+        p1.B_field += B_total_from_p2_at_p1;
+
+        // Detailed logging (optional)
+#if used
+        if (ctx.log_magnet_details.load())
+        {
+            std::ostringstream detail;
+            detail << "REFACTORED mag-detail pair "
+                   << p1.type_str << p1.index << "↔" << p2.type_str << p2.index
+                   << std::scientific << std::setprecision(2) << enable_plain_vec_format
+                   << "\n  Distance: " << std::sqrt(dist_mag_squared_safe)
+                   << "\n  μ₁: " << magnitude(p1_dipole_moment) << " ⮕" << p1_dipole_moment
+                   << "\n  μ₂: " << magnitude(p2_dipole_moment) << " ⮕" << p2_dipole_moment
+                   << "\n  [1] Dipole↔Dipole force on p2: " << magnitude(dipole_dipole_force_on_p2)
+                   << " ⮕" << dipole_dipole_force_on_p2
+                   << "\n  [2] Dipole-p2 ← Moving-charge-p1: " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
+                   << " ⮕" << dipole_force_on_p2_from_p1_moving_charge
+                   << "\n  [2] Dipole-p1 ← Moving-charge-p2: " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
+                   << " ⮕" << dipole_force_on_p1_from_p2_moving_charge
+                   << "\n  [3,4] B-field at p2 (dipole): " << magnitude(B_dipole_from_p1_at_p2)
+                   << " ⮕" << B_dipole_from_p1_at_p2
+                   << "\n  [3,4] B-field at p2 (Biot-Savart): " << magnitude(B_biot_savart_from_p1_at_p2)
+                   << " ⮕" << B_biot_savart_from_p1_at_p2
+                   << "\n  [3,4] B-field at p2 (total): " << magnitude(B_total_from_p1_at_p2)
+                   << " ⮕" << B_total_from_p1_at_p2
+                   << "\n  steps: " << ctx.n_time_steps.load() << "\n";
+            writePhysicsDetailedLog(detail.str());
+        }
+#endif
+        return dist_mag_sq;
+    }
+
+    void calcEnergyForParticle_refactored(Particle &p, SimulationContext &ctx, double dt)
+    {
+        /*
+            MAGNETIC INTERACTIONS part 4 (continued): Apply Lorentz Force
+            =============================================================
+
+            Now that p.B_field contains the superposition of all B-field contributions
+            from all other particles (both their dipoles and moving charges), we apply
+            the Lorentz force:
+
+            F_Lorentz = q(v × B_total)
+
+            This accounts for:
+                - Interaction 3: Force on this moving charge from other particles' DIPOLE fields
+                - Interaction 4: Force on this moving charge from other particles' MOVING CHARGE fields
+        */
+
+        p.lorentz_force = p.charge * cross(p.vel, p.B_field);
+        // Total force from electric and magnetic sources
+        p.total_force = p.e_force + p.dipole_dipole_force + p.dipole_with_moving_charge_forces + p.lorentz_force;
+
+        // Save for logging
+        p.electric_force_log = p.e_force;
+        p.dipole_with_moving_charge_forces_log = p.dipole_with_moving_charge_forces;
+        p.dipole_dipole_force_log = p.dipole_dipole_force;
+        p.lorentz_force_log = p.lorentz_force;
+        p.B_field_log = p.B_field;
+
+#if used
+        // Dipole force anomaly detection
+        double dipole_forces_magnitude = magnitude(p.dipole_with_moving_charge_forces_log);
+        double dipole_force_mag = magnitude(p.dipole_dipole_force_log);
+        if (dipole_force_mag > 0.0 && dipole_forces_magnitude > 0)
+        {
+            double ratio = dipole_force_mag / dipole_forces_magnitude;
+            constexpr double DIPOLE_FORCE_ANOMALY_RATIO = 10.0;
+            if (ratio > DIPOLE_FORCE_ANOMALY_RATIO)
+            {
+                ctx.num_detailed_file_logs += 1;
+                std::ostringstream oss;
+                oss << "REFACTORED dipole-force-anomaly\n"
+                    << (p.type == ELECTRON ? "E" : "P") << p.index << std::scientific << std::setprecision(1)
+                    << " dipole_dipole_force " << dipole_force_mag << " ⮕" << p.dipole_dipole_force_log
+                    << "\n dipole_with_moving_charge_forces (total) " << dipole_forces_magnitude << " ⮕" << p.dipole_with_moving_charge_forces_log
+                    << "\n moving_charge_force " << magnitude(p.moving_charge_force_log) << " ⮕" << p.moving_charge_force_log
+                    << "\n lorentz_force " << magnitude(lorentz_force) << " ⮕" << lorentz_force
+                    << "\n ratio " << ratio
+                    << "\n sim_time " << ctx.simulation_time
+                    << " steps " << ctx.n_time_steps.load() << "\n";
+                std::cout << oss.str();
+                triggerDebuggerBreak();
+            }
+        }
+#endif
+
+#if !CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
+        // Update magnetic dipole direction to align with local B-field
+        constexpr double MAGNET_DIR_MIN_FIELD_SQ = 1e-28;
+        constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;
+        constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30;
+
+        double B_field_mag_sq = magnitude_sq(p.B_field);
+        if (B_field_mag_sq > MAGNET_DIR_MIN_FIELD_SQ)
+        {
+            Vec3 desired_dir = normalize(p.B_field);
+            Vec3 blended_dir = p.magnet_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) +
+                               desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
+            double blended_mag_sq = magnitude_sq(blended_dir);
+            if (blended_mag_sq > MAGNET_DIR_MIN_BLEND_NORM_SQ)
+            {
+                p.magnet_dir = normalize(blended_dir);
+            }
+            else
+            {
+                p.magnet_dir = desired_dir;
+            }
+        }
+#endif
+
+        // Update visualization force components
+        p.e_f_from_elctrns_for_vis = p.e_force_from_elctrns;
+        p.e_f_from_protons_for_vis = p.e_force_from_protons;
+
+        // Integrate motion: F = ma → a = F/m
+        Vec3 accel = p.total_force / p.mass;
+        p.vel = p.vel + accel * dt;
+        p.pos = p.pos + p.vel * dt;
+
+        // Energy calculations and clamping
+        double ke = 0.5 * p.mass * magnitude_sq(p.vel);
+        double total_energy = ke;
+        double pe = 0;
+
+        if (p.type == ELECTRON)
+        {
+            double r = magnitude(p.pos);
+            if (r > R0_POTENTIAL_WELL)
+            {
+                pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) *
+                     (1.0 / R0_POTENTIAL_WELL - 1.0 / r);
+                total_energy += pe;
+
+                // Energy clamping to prevent escape
+                if (dot(p.pos, p.vel) > 0.0)
+                {
+                    if (total_energy > CLAMP_TOTAL_ENERGY)
+                    {
+                        Vec3 old_vel = p.vel;
+                        double vel_scale_clamp = std::sqrt(CLAMP_TOTAL_ENERGY / total_energy);
+                        p.vel = p.vel * vel_scale_clamp;
+                        p.clamped = true;
+                        p.n_clamped += 1;
+                        logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);
+                    }
+                }
+            }
+        }
+
+        if (total_energy > p.max_energy)
+            p.max_energy = total_energy;
+        if (total_energy < p.min_energy)
+            p.min_energy = total_energy;
+    }
+
 } // namespace
 
 void physics_calc_thread(SimulationContext *ctx)
@@ -733,10 +1136,11 @@ void physics_calc_thread(SimulationContext *ctx)
         for (auto &p : ctx->particles)
         {
             p.e_force = {0, 0, 0};
-            p.m_force = {0, 0, 0};
+            p.dipole_with_moving_charge_forces = {0, 0, 0};
             p.e_force_from_elctrns = {0, 0, 0};
             p.e_force_from_protons = {0, 0, 0};
             p.B_field = {0, 0, 0};
+            p.dipole_dipole_force = {0, 0, 0};
             current_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
             p.charge = p.base_charge * (1.0 + cos(current_phase));
             p.magnet_strength = p.base_magnet * (1.0 + cos(current_phase + PI));
@@ -750,7 +1154,11 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
+#if USE_REFACTORED_MAGNETIC_FORCES
+                double dist_mag_sq = calcPairForces_refactored(p1, p2, *ctx);
+#else
                 double dist_mag_sq = calcPairForces(p1, p2, *ctx);
+#endif
                 if (dist_mag_sq < min_dist_sq_this_step)
                 {
                     min_dist_sq_this_step = dist_mag_sq;
@@ -764,7 +1172,11 @@ void physics_calc_thread(SimulationContext *ctx)
         for (size_t particle_idx = 0; particle_idx < ctx->particles.size(); ++particle_idx)
         {
             auto &p = ctx->particles[particle_idx];
+#if USE_REFACTORED_MAGNETIC_FORCES
+            calcEnergyForParticle_refactored(p, *ctx, dt);
+#else
             calcEnergyForParticle(p, *ctx, dt);
+#endif
         }
 
         enforceEscapeRadius(*ctx);

@@ -62,11 +62,11 @@ namespace
     constexpr double FORCE_ARROW_THICKNESS = 0.018;
     constexpr double FORCE_ARROW_BASE_OFFSET = 0.008;
     constexpr double MAG_FIELD_BASE_SCALE = 0.05;
-    constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-4;
+    constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-6;
     constexpr double MAG_FIELD_MIN_SCALE_FACTOR = 0.45;
     constexpr double MAG_FIELD_MAX_SCALE_FACTOR = 0.95;
-    constexpr double MAG_FIELD_MIN_OPACITY = 0.35;
-    constexpr double MAG_FIELD_MAX_OPACITY = 0.85;
+    constexpr double MAG_FIELD_MIN_OPACITY = 0.55;
+    constexpr double MAG_FIELD_MAX_OPACITY = 0.95;
 
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
     constexpr double MAGNET_DIR_MIN_FIELD_SQ = 1e-28;      // Ignore tiny fields to avoid noise
@@ -143,16 +143,18 @@ namespace
         return safeNormalize(rotated, target);
     }
 
-    void updateMagnetDirectionForRender(Particle &p)
+    // Update intrinsic magnetic moment in render instead of physics calc thread because want a slow
+    // animation of direction updates.  Max 1 degree per rendered frame.
+    void updateMagnetDirectionDuringRender(Particle &p)
     {
-        Vec3 field = p.B_field_log;
-        double field_mag_sq = magnitude_sq(field);
-        if (!std::isfinite(field_mag_sq) || field_mag_sq <= MAGNET_DIR_MIN_FIELD_SQ)
+        Vec3 B_field = p.B_field_log;
+        double B_field_mag_sq = magnitude_sq(B_field);
+        if (!std::isfinite(B_field_mag_sq) || B_field_mag_sq <= MAGNET_DIR_MIN_FIELD_SQ)
             return;
 
         Vec3 default_axis{0.0, 1.0, 0.0};
         Vec3 current_dir = safeNormalize(p.magnet_dir, default_axis);
-        Vec3 desired_dir = safeNormalize(field, current_dir);
+        Vec3 desired_dir = safeNormalize(B_field, current_dir);
         Vec3 blended_dir = current_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) + desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
         double blended_mag_sq = magnitude_sq(blended_dir);
         if (!std::isfinite(blended_mag_sq) || blended_mag_sq < MAGNET_DIR_MIN_BLEND_NORM_SQ)
@@ -231,14 +233,14 @@ void updateParticleActors(SimulationContext *ctx)
         const auto particle_start = Clock::now();
         auto &p = ctx->particles[i];
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
-        updateMagnetDirectionForRender(p);
+        updateMagnetDirectionDuringRender(p);
 #endif
         Vec3 scaled_pos = p.pos * VISUAL_SCALE_FACTOR;
         double charge_ratio = std::abs(p.charge) / (2.0 * E_CHARGE);
-        constexpr double PARTICLE_MIN_SCALE = 0.25;
+        constexpr double PARTICLE_MIN_SCALE = 0.6;
         constexpr double PARTICLE_MAX_SCALE_FACTOR = 2.4;
         double scale = PARTICLE_MIN_SCALE + PARTICLE_MAX_SCALE_FACTOR * charge_ratio;
-        constexpr double PARTICLE_MIN_OPACITY = 0.25;
+        constexpr double PARTICLE_MIN_OPACITY = 0.6;
         charge_ratio = std::clamp(charge_ratio, PARTICLE_MIN_OPACITY, 1.0);
         if (p.actor_transform)
         {
@@ -325,22 +327,17 @@ void updateParticleActors(SimulationContext *ctx)
                               p.total_force_actor,
                               p.total_force_transform,
                               scaled_pos);
-        Vec3 dipole_arrow_vec = p.dipole_force_log;
-        Vec3 moving_arrow_vec = p.moving_charge_force_log;
-        double mag_total = magnitude(p.mag_force_log);
-        double dip_mag = magnitude(dipole_arrow_vec);
-        double move_mag = magnitude(moving_arrow_vec);
-        updateForceArrowActor(dipole_arrow_vec,
-                              p.dipole_force_actor,
-                              p.dipole_force_transform,
+        updateForceArrowActor(p.dipole_dipole_force_log,
+                              p.dipole_dipole_force_actor,
+                              p.dipole_dipole_force_transform,
                               scaled_pos);
-        updateForceArrowActor(moving_arrow_vec,
+        updateForceArrowActor(p.lorentz_force,
                               p.moving_charge_force_actor,
                               p.moving_charge_force_transform,
                               scaled_pos);
-        updateForceArrowActor(p.mag_force_log,
-                              p.magnetic_force_actor,
-                              p.magnetic_force_transform,
+        updateForceArrowActor(p.dipole_with_moving_charge_forces_log,
+                              p.dipole_with_moving_charge_forces_actor,
+                              p.dipole_with_moving_charge_forces_transform,
                               scaled_pos);
 
         if (p.magnetic_field_actor && p.magnetic_field_transform)
@@ -465,8 +462,8 @@ void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx)
         renderer->AddActor(p.proton_force_actor);
         renderer->AddActor(p.total_electric_force_actor);
         renderer->AddActor(p.total_force_actor);
-        renderer->AddActor(p.magnetic_force_actor);
-        renderer->AddActor(p.dipole_force_actor);
+        renderer->AddActor(p.dipole_with_moving_charge_forces_actor);
+        renderer->AddActor(p.dipole_dipole_force_actor);
         renderer->AddActor(p.moving_charge_force_actor);
         renderer->AddActor(p.magnetic_field_actor);
     }

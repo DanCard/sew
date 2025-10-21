@@ -162,6 +162,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         Particle &p = ctx.particles.back();
         p.index = i + index;
         p.type = type;
+        p.type_str = (type == ELECTRON) ? "E" : "P";
         p.mass = (type == ELECTRON) ? M_ELECTRON : M_PROTON;
         p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
         p.frequency = (type == ELECTRON) ? F_ELECTRON : F_PROTON;
@@ -212,12 +213,12 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         ForceArrowComponents proton_arrow = createForceArrowActor(PROTON_FORCE_COLOR);
         constexpr Vec3 TOTAL_ELECTRIC_FORCE_COLOR{0.35, 0.95, 0.35};
         constexpr Vec3 TOTAL_FORCE_COLOR{0.95, 0.95, 0.95};
-        constexpr Vec3 MAG_FORCE_COLOR{0.95, 0.85, 0.25};
+        constexpr Vec3 DIPOLE_WITH_MOVING_CHARGE_FORCE_COLOR{0.95, 0.85, 0.25};
         constexpr Vec3 DIPOLE_FORCE_COLOR{0.95, 0.55, 0.15};
-        constexpr Vec3 MOVING_CHARGE_FORCE_COLOR{0.55, 0.55, 0.95};
+        constexpr Vec3 MOVING_CHARGE_FORCE_COLOR{0.75, 0.35, 0.95}; // Purple for Lorentz force
         ForceArrowComponents total_electric_arrow = createForceArrowActor(TOTAL_ELECTRIC_FORCE_COLOR);
         ForceArrowComponents total_arrow = createForceArrowActor(TOTAL_FORCE_COLOR);
-        ForceArrowComponents mag_arrow = createForceArrowActor(MAG_FORCE_COLOR);
+        ForceArrowComponents dipole_with_moving_charge_arrow = createForceArrowActor(DIPOLE_WITH_MOVING_CHARGE_FORCE_COLOR);
         ForceArrowComponents dipole_arrow = createForceArrowActor(DIPOLE_FORCE_COLOR);
         ForceArrowComponents moving_charge_arrow = createForceArrowActor(MOVING_CHARGE_FORCE_COLOR);
         FieldLineComponents field_lines = createDipoleFieldActor(p.color);
@@ -229,10 +230,10 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.total_electric_force_transform = total_electric_arrow.transform;
         p.total_force_actor = total_arrow.actor;
         p.total_force_transform = total_arrow.transform;
-        p.magnetic_force_actor = mag_arrow.actor;
-        p.magnetic_force_transform = mag_arrow.transform;
-        p.dipole_force_actor = dipole_arrow.actor;
-        p.dipole_force_transform = dipole_arrow.transform;
+        p.dipole_with_moving_charge_forces_actor = dipole_with_moving_charge_arrow.actor;
+        p.dipole_with_moving_charge_forces_transform = dipole_with_moving_charge_arrow.transform;
+        p.dipole_dipole_force_actor = dipole_arrow.actor;
+        p.dipole_dipole_force_transform = dipole_arrow.transform;
         p.moving_charge_force_actor = moving_charge_arrow.actor;
         p.moving_charge_force_transform = moving_charge_arrow.transform;
         p.magnetic_field_actor = field_lines.actor;
@@ -241,8 +242,8 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.proton_force_actor->SetVisibility(false);
         p.total_electric_force_actor->SetVisibility(false);
         p.total_force_actor->SetVisibility(false);
-        p.magnetic_force_actor->SetVisibility(false);
-        p.dipole_force_actor->SetVisibility(false);
+        p.dipole_with_moving_charge_forces_actor->SetVisibility(false);
+        p.dipole_dipole_force_actor->SetVisibility(false);
         p.moving_charge_force_actor->SetVisibility(false);
         p.magnetic_field_actor->SetVisibility(false);
 

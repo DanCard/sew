@@ -108,7 +108,8 @@ void updateUI(SimulationContext *ctx)
     std::string vec_detail_status = ctx->log_vector_details_to_console ? "ON" : "OFF";
     std::string controls_text =
         "Controls: P,G,Z,L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), Up/Down(dt), '['/']'(LogInt)\n"
-                                                       "Force Arrows: Total (white), Electric (cyan), Magnetic (yellow), Dipole (orange), Moving-charge (periwinkle)";
+        "Force Arrows: Total (white), Electric (green), Dipole+Moving-charge (yellow), Dipole-only (orange), Lorentz (purple)\n"
+        "              Electron-force (red), Proton-force (blue)";
     ctx->controls_actor->SetInput(controls_text.c_str());
 
     ctx->timer_log->StopTimer();
