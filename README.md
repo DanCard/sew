@@ -156,3 +156,31 @@ make
 ```
 
 The simulation will run with the specified number of electrons (default is 1) and an equal number of protons.
+
+NOTE: OpenMP Parallelization Experiment (Removed)
+
+An attempt was made to parallelize the force calculation loop using OpenMP with
+thread-local force accumulators to avoid race conditions. The implementation was
+technically correct but resulted in 5-6x performance degradation for typical
+simulation sizes (2-16 particles).
+
+Root cause: For small particle counts (N < 100), the number of pair interactions
+is too small to justify OpenMP overhead:
+
+- Thread fork/join barriers every timestep (~1-5 microseconds each)
+- Synchronization overhead during array zeroing and reduction phases
+- Cache coherency overhead from multiple threads
+- Dynamic scheduling overhead
+
+With only ~28 pair interactions for 8 particles and millions of timesteps per
+second, the overhead completely dominated the computation time.
+
+Parallelization might be beneficial for N > 100 particles where O(N²) pair
+calculations could justify the overhead, but atomic-scale simulations (the primary
+use case) have far fewer particles. Serial execution is significantly faster.
+
+If parallelization is needed in the future, consider:
+
+- GPU/CUDA for very large N (1000+ particles)
+- Particle count threshold before enabling OpenMP
+- Spatial domain decomposition to reduce synchronization
