@@ -15,11 +15,6 @@ constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
 // Set to 0 if you need to compute magnetic dipole orientation in the physics thread instead of the render thread.
 #define CALCULATE_MAGNET_DIR_IN_RENDER_THREAD 1
 
-// Set to 1 to use the new refactored magnetic force calculation that explicitly shows all four interactions
-// Set to 0 to use the original implementation
-#define USE_REFACTORED_MAGNETIC_FORCES 1
-// https://docs.google.com/spreadsheets/d/13LSjYz2jIMZ7wWvhGdUf6S6NmvBkwTKfiDuPW868dto
-
 constexpr double F_ELECTRON = 1.235674E20;                                                        // Hz
 constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);                                 // Hz
 constexpr double DEFAULT_TIME_STEP = 1e-27;                                                       // seconds
