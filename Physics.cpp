@@ -285,8 +285,11 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         if (ctx.log_magnet_details.load())
         {
             append_force_entry("dipo", p.dipole_dipole_force_log);
-            append_force_entry("dimo", p.dipole_with_moving_charge_forces_log);
-            append_force_entry("move", p.lorentz_force_log);
+            // Log dimo and move to file only (not console)
+            std::string dimo_mag_str = format_exp(magnitude(p.dipole_with_moving_charge_forces_log));
+            file_line << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << p.dipole_with_moving_charge_forces_log;
+            std::string move_mag_str = format_exp(magnitude(p.lorentz_force_log));
+            file_line << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << p.lorentz_force_log;
         }
 
         double vel_mag = magnitude(p.vel);
