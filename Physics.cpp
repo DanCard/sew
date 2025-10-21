@@ -233,6 +233,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
             file_line << append_text;
             cons_line << append_text;
         };
+        if (i % 4 == 0)
+        {
+            append_lines("\n");
+        }
 
         std::ostringstream header;
         header << p.type_str << i << std::fixed
@@ -390,20 +394,19 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     prev_logged_step_count = total_steps;
 
     std::ostringstream summary;
-    summary << "\t ke " << std::setprecision(1) << std::scientific << total_ke
+    summary << "   ke " << std::setprecision(1) << std::scientific << total_ke
             << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
-    summary << "\t sim time: " << ctx.simulation_time
+    summary << "   sim time: " << ctx.simulation_time
             << std::scientific << std::setprecision(2)
             << "  dt " << ctx.time_step_duration.load()
-            << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s\t"
-            << " n" << std::setw(5) << n_logs
+            << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
+            << "   n" << std::setw(5) << n_logs
             << "  stepsΔ " << (delta_steps / 1024) << "k "
             << "  detailed logs " << (ctx.num_detailed_file_logs - prev_detailed_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
     {
         summary << "interval " << current_log_interval_ms << " ms";
     }
-    summary << "\n";
     prev_detailed_logs = ctx.num_detailed_file_logs;
 
     std::string summary_text = summary.str();
