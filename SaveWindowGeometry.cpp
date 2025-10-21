@@ -74,7 +74,7 @@ void saveWindowGeometry(vtkRenderWindow *renWin)
         int *position = renWin->GetPosition();
         configFile << size[0] << " " << size[1] << std::endl;
         configFile << position[0] << " " << position[1] << std::endl;
-        std::cout << "Saved window geometry: "
+        std::cout << "\nSaved window geometry: "
                   << size[0] << "x" << size[1] << " at "
                   << position[0] << "," << position[1] << std::endl;
     }

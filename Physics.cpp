@@ -72,15 +72,21 @@ namespace
         std::tm *tm_ptr = &tm_buf;
 #endif
         std::ostringstream oss;
-        oss << "periodic-" << std::put_time(tm_ptr, "%Y%m%d-%H%M%S") << ".log";
+        oss << std::put_time(tm_ptr, "%Y%m%d-%H%M%S") << ".log";
         std::filesystem::path log_path = std::filesystem::path(PHYSICS_LOG_DIR) / oss.str();
         return log_path.string();
     }
 
     std::ofstream &intervalLogStream()
     {
-        static const std::string log_filename = makePhysicsLogFilename();
-        static std::ofstream log_file("interval-" + log_filename, std::ios::out | std::ios::trunc);
+        static const std::string log_filename = []()
+        {
+            std::string base_filename = makePhysicsLogFilename();
+            std::filesystem::path base_path = base_filename;
+            std::filesystem::path interval_path = base_path.parent_path() / ("interval-" + base_path.filename().string());
+            return interval_path.string();
+        }();
+        static std::ofstream log_file(log_filename, std::ios::out | std::ios::trunc);
         return log_file;
     }
 
@@ -235,7 +241,8 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         };
         if (i % 4 == 0)
         {
-            append_lines("\n");
+            if (i != 0)
+                append_lines("\n");
         }
 
         std::ostringstream header;
@@ -408,6 +415,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         summary << "interval " << current_log_interval_ms << " ms";
     }
     prev_detailed_logs = ctx.num_detailed_file_logs;
+    summary << "\n";
 
     std::string summary_text = summary.str();
     writeAllParticleLog(summary_text);
@@ -483,8 +491,8 @@ namespace
         double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_mag_squared_safe;
         Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
 
-        p1.e_force = p1.e_force - e_force_vec;
-        p2.e_force = p2.e_force + e_force_vec;
+        p1.e_force -= e_force_vec;
+        p2.e_force += e_force_vec;
 
         // Track force sources for visualization
         Vec3 force_on_p1 = e_force_vec * -1.0;
