@@ -32,26 +32,26 @@ struct Particle
     int index;
     ParticleType type;
     std::string type_str;
-    Vec3 pos{0, 0, 0};
-    Vec3 vel{0, 0, 0};
-    Vec3 total_force{0, 0, 0};
-    Vec3 e_force{0, 0, 0};              // Electric force.
-    Vec3 e_force_from_elctrns{0, 0, 0}; // Only used for visualization / debug.  Doesn't affect the physics of the simulation.
-    Vec3 e_force_from_protons{0, 0, 0}; // Only used for visualization / debug.
-    Vec3 electric_force_log{0, 0, 0};
-    Vec3 dipole_with_moving_charge_forces{0, 0, 0};     // Forces involving magnetic dipole moment (dipole-dipole + dipole-moving_charge).
-    Vec3 dipole_with_moving_charge_forces_log{0, 0, 0}; // Can't use the regular dipole_with_moving_charge_forces because that one gets zero'd out during calcs.
-    Vec3 dipole_dipole_force{0, 0, 0};
+    volatile double pos[3];
+    volatile double vel[3];
+    volatile double total_force[3];
+    volatile double e_force[3];              // Electric force.
+    volatile double e_force_from_elctrns[3]; // Only used for visualization / debug.  Doesn't affect the physics of the simulation.
+    volatile double e_force_from_protons[3]; // Only used for visualization / debug.
+    volatile double electric_force_log[3];
+    volatile double dipole_with_moving_charge_forces[3];     // Forces involving magnetic dipole moment (dipole-dipole + dipole-moving_charge).
+    volatile double dipole_with_moving_charge_forces_log[3]; // Can't use the regular dipole_with_moving_charge_forces because that one gets zero'd out during calcs.
+    volatile double dipole_dipole_force[3];
     // This one only gets set with correct values, not zero'd.
     // If use direct one, then will often visualize zero vector or partial zero vector.
-    Vec3 dipole_dipole_force_log{0, 0, 0};
-    Vec3 lorentz_force{0, 0, 0}; // Magnetic force caused by moving charges.
-    Vec3 lorentz_force_log{0, 0, 0};
+    volatile double dipole_dipole_force_log[3];
+    volatile double lorentz_force[3]; // Magnetic force caused by moving charges.
+    volatile double lorentz_force_log[3];
 
-    Vec3 e_f_from_elctrns_for_vis{0, 0, 0};
-    Vec3 e_f_from_protons_for_vis{0, 0, 0};
-    Vec3 B_field{0, 0, 0};
-    Vec3 B_field_log{0, 0, 0}; // Used in updateMagnetDirectionForRender()
+    volatile double e_f_from_elctrns_for_vis[3];
+    volatile double e_f_from_protons_for_vis[3];
+    volatile double B_field[3];
+    volatile double B_field_log[3]; // Used in updateMagnetDirectionForRender()
     double mass = 0.0;
     double charge = 0.0;
     double base_charge = 0.0; // p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
@@ -60,14 +60,14 @@ struct Particle
     Vec3 color{0, 0, 0};
 
     // Magnetic
-    Vec3 magnet_dir{0, 1, 0};     // A constant
-    double base_magnet = 0.0;     // Likely wrong.  Different value for Electron and Proton.
-    double magnet_strength = 0.0; // Magnetic momement strength.  Sinusoidal between 0 and 2 bohr magneton.
+    volatile double magnet_dir[3]; // A constant
+    double base_magnet = 0.0;          // Likely wrong.  Different value for Electron and Proton.
+    double magnet_strength = 0.0;      // Magnetic momement strength.  Sinusoidal between 0 and 2 bohr magneton.
 
     // Below used for logging.
-    bool clamped = false;    // Did we lower the total energy?
-    int n_clamped = 0;       // Number of times we clamped between periodic logging.
-    double max_energy = 0.0; // Max energy calculated between a logging interval.
+    volatile bool clamped = false; // Did we lower the total energy?
+    volatile int n_clamped = 0;    // Number of times we clamped between periodic logging.
+    double max_energy = 0.0;       // Max energy calculated between a logging interval.
     double min_energy = 100;
 
     vtkSmartPointer<vtkLODActor> actor;
@@ -93,12 +93,6 @@ struct Particle
     vtkSmartPointer<vtkTransform> magnetic_field_transform;
     vtkSmartPointer<vtkActor> moving_charge_force_actor;
     vtkSmartPointer<vtkTransform> moving_charge_force_transform;
-    Vec3 prev_dipole_forces_for_log{0, 0, 0};
-    double prev_dipole_forces_mag = 0.0;
-    Vec3 prev_dipole_forces_monitor{0, 0, 0};
-    bool has_prev_dipole_forces_sample = false;
-    int dipole_forces_fluctuation_streak = 0;
-    bool dipole_forces_debug_break_invoked = false;
 };
 
 struct SimulationContext
@@ -120,6 +114,7 @@ struct SimulationContext
     std::atomic<bool> log_magnet_details{true};
     std::atomic<bool> log_vector_details_to_console{false};
     std::atomic<bool> show_source_force_arrows{false};
+    std::atomic<bool> use_parallel_force_calc;  // Initialized from command line args in main.cpp
     double sum_of_proton_charges; // Equals: num_electrons * E_CHARGE;
 
     // VTK UI state

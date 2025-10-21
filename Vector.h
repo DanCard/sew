@@ -10,7 +10,58 @@
 // Define Vec3 as a 3D double array
 using Vec3 = std::array<double, 3>;
 
+// Helper functions for working with volatile double[3] arrays
+// These allow us to use volatile for thread-safe field access while still
+// using Vec3 for calculations
+
+// Load from volatile array to Vec3
+inline Vec3 vload(const volatile double src[3])
+{
+    return {src[0], src[1], src[2]};
+}
+
+// Store from Vec3 to volatile array
+inline void vstore(volatile double dest[3], const Vec3 &src)
+{
+    dest[0] = src[0];
+    dest[1] = src[1];
+    dest[2] = src[2];
+}
+
+// Set volatile array to zero
+inline void vset_zero(volatile double dest[3])
+{
+    dest[0] = 0.0;
+    dest[1] = 0.0;
+    dest[2] = 0.0;
+}
+
+// Compound assignment: volatile += Vec3
+inline void vadd_eq(volatile double dest[3], const Vec3 &src)
+{
+    dest[0] += src[0];
+    dest[1] += src[1];
+    dest[2] += src[2];
+}
+
+// Compound assignment: volatile -= Vec3
+inline void vsub_eq(volatile double dest[3], const Vec3 &src)
+{
+    dest[0] -= src[0];
+    dest[1] -= src[1];
+    dest[2] -= src[2];
+}
+
+// Multiply volatile array by scalar in-place
+inline void vmul_eq(volatile double dest[3], double scalar)
+{
+    dest[0] *= scalar;
+    dest[1] *= scalar;
+    dest[2] *= scalar;
+}
+
 // Overload operators for vector arithmetic
+
 inline Vec3 operator+(const Vec3 &a, const Vec3 &b)
 {
     return {a[0] + b[0], a[1] + b[1], a[2] + b[2]};

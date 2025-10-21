@@ -176,14 +176,17 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         */
         if (type == PROTON)
         {
-            p.pos = proton_positions[static_cast<std::size_t>(i)];
+            // p.pos = proton_positions[static_cast<std::size_t>(i)];
+            vstore(p.pos, proton_positions[static_cast<std::size_t>(i)]);
         }
         else
         {
-            p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
+            // p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
+            vstore(p.pos, Vec3{pos_dist(gen), pos_dist(gen), pos_dist(gen)});
         }
         // }
-        std::cout << "  i " << i << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
+        Vec3 p_pos = vload(p.pos);
+        std::cout << "  i " << i << " r=" << std::setprecision(1) << magnitude(p_pos) << " pos=" << p_pos;
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
         constexpr double ACTOR_RADIUS = 0.0095;
         double actor_radius = ACTOR_RADIUS;
@@ -250,7 +253,8 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.base_magnet = (type == ELECTRON) ? BOHR_MAGNETON : NUCLEAR_MAGNETON;
         p.base_magnet = BOHR_MAGNETON;
         p.base_magnet = PARTICLE_MAGNETON;
-        p.magnet_dir = {0.0, 1.0, 0.0};
+        // p.magnet_dir = {0.0, 1.0, 0.0};
+        vstore(p.magnet_dir, Vec3{0.0, 1.0, 0.0});
 
         if (USE_HALF_WAVE_PHASE_OFFSETS)
         {

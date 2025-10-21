@@ -147,13 +147,15 @@ namespace
     // animation of direction updates.  Max 1 degree per rendered frame.
     void updateMagnetDirectionDuringRender(Particle &p)
     {
-        Vec3 B_field = p.B_field_log;
+        // Vec3 B_field = p.B_field_log;
+        Vec3 B_field = vload(p.B_field_log);
         double B_field_mag_sq = magnitude_sq(B_field);
         if (!std::isfinite(B_field_mag_sq) || B_field_mag_sq <= MAGNET_DIR_MIN_FIELD_SQ)
             return;
 
         Vec3 default_axis{0.0, 1.0, 0.0};
-        Vec3 current_dir = safeNormalize(p.magnet_dir, default_axis);
+        // Vec3 current_dir = safeNormalize(p.magnet_dir, default_axis);
+        Vec3 current_dir = safeNormalize(vload(p.magnet_dir), default_axis);
         Vec3 desired_dir = safeNormalize(B_field, current_dir);
         Vec3 blended_dir = current_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) + desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
         double blended_mag_sq = magnitude_sq(blended_dir);
@@ -163,7 +165,8 @@ namespace
             blended_dir = blended_dir / std::sqrt(blended_mag_sq);
 
         Vec3 limited_dir = rotateTowards(current_dir, blended_dir, MAGNET_DIR_MAX_DELTA_RAD);
-        p.magnet_dir = limited_dir;
+        // p.magnet_dir = limited_dir;
+        vstore(p.magnet_dir, limited_dir);
     }
 #endif
 
@@ -235,7 +238,8 @@ void updateParticleActors(SimulationContext *ctx)
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
         updateMagnetDirectionDuringRender(p);
 #endif
-        Vec3 scaled_pos = p.pos * VISUAL_SCALE_FACTOR;
+        // Vec3 scaled_pos = p.pos * VISUAL_SCALE_FACTOR;
+        Vec3 scaled_pos = vload(p.pos) * VISUAL_SCALE_FACTOR;
         double charge_ratio = std::abs(p.charge) / (2.0 * E_CHARGE);
         constexpr double PARTICLE_MIN_SCALE = 0.6;
         constexpr double PARTICLE_MAX_SCALE_FACTOR = 2.4;
@@ -249,7 +253,8 @@ void updateParticleActors(SimulationContext *ctx)
             Vec3 y_axis{0.0, 1.0, 0.0};
             if (p.align_actor_with_magnet)
             {
-                Vec3 normal = p.magnet_dir;
+                // Vec3 normal = p.magnet_dir;
+                Vec3 normal = vload(p.magnet_dir);
                 double normal_len = magnitude(normal);
                 if (normal_len < 1e-6)
                 {
@@ -303,11 +308,13 @@ void updateParticleActors(SimulationContext *ctx)
 
         if (show_source_force_arrows)
         {
-            updateForceArrowActor(p.e_f_from_protons_for_vis,
+            // updateForceArrowActor(p.e_f_from_protons_for_vis, ...
+            updateForceArrowActor(vload(p.e_f_from_protons_for_vis),
                                   p.proton_force_actor,
                                   p.proton_force_transform,
                                   scaled_pos);
-            updateForceArrowActor(p.e_f_from_elctrns_for_vis,
+            // updateForceArrowActor(p.e_f_from_elctrns_for_vis, ...
+            updateForceArrowActor(vload(p.e_f_from_elctrns_for_vis),
                                   p.electron_force_actor,
                                   p.electron_force_transform,
                                   scaled_pos);
@@ -319,23 +326,28 @@ void updateParticleActors(SimulationContext *ctx)
             if (p.electron_force_actor)
                 p.electron_force_actor->SetVisibility(false);
         }
-        updateForceArrowActor(p.electric_force_log,
+        // updateForceArrowActor(p.electric_force_log, ...
+        updateForceArrowActor(vload(p.electric_force_log),
                               p.total_electric_force_actor,
                               p.total_electric_force_transform,
                               scaled_pos);
-        updateForceArrowActor(p.total_force,
+        // updateForceArrowActor(p.total_force, ...
+        updateForceArrowActor(vload(p.total_force),
                               p.total_force_actor,
                               p.total_force_transform,
                               scaled_pos);
-        updateForceArrowActor(p.dipole_dipole_force_log,
+        // updateForceArrowActor(p.dipole_dipole_force_log, ...
+        updateForceArrowActor(vload(p.dipole_dipole_force_log),
                               p.dipole_dipole_force_actor,
                               p.dipole_dipole_force_transform,
                               scaled_pos);
-        updateForceArrowActor(p.lorentz_force,
+        // updateForceArrowActor(p.lorentz_force, ...
+        updateForceArrowActor(vload(p.lorentz_force),
                               p.moving_charge_force_actor,
                               p.moving_charge_force_transform,
                               scaled_pos);
-        updateForceArrowActor(p.dipole_with_moving_charge_forces_log,
+        // updateForceArrowActor(p.dipole_with_moving_charge_forces_log, ...
+        updateForceArrowActor(vload(p.dipole_with_moving_charge_forces_log),
                               p.dipole_with_moving_charge_forces_actor,
                               p.dipole_with_moving_charge_forces_transform,
                               scaled_pos);
@@ -355,7 +367,8 @@ void updateParticleActors(SimulationContext *ctx)
             }
             else
             {
-                Vec3 axis = p.magnet_dir;
+                // Vec3 axis = p.magnet_dir;
+                Vec3 axis = vload(p.magnet_dir);
                 double axis_len = magnitude(axis);
                 if (axis_len < 1e-6)
                 {

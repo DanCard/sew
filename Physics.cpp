@@ -1,6 +1,7 @@
 #include "Physics.h"
 #include "Constants.h"
 #include "Vector.h"
+#include "ThreadPool.h"
 
 #include <algorithm>
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <filesystem>
 #include <system_error>
 #include <sstream>
@@ -190,7 +192,9 @@ namespace
                         double potential_energy,
                         const Vec3 &old_vel)
     {
-        ctx.num_detailed_file_logs += 1; // For logging / debug.  Exit after 10K invocations to avoid filling up disk.
+        ctx.num_detailed_file_logs.fetch_add(1); // For logging / debug.  Exit after 10K invocations to avoid filling up disk.
+        Vec3 pos = vload(p.pos);
+        Vec3 curr_vel = vload(p.vel);
         std::ostringstream oss;
         oss << "clamp "
             << (p.type == ELECTRON ? "E" : "P") << p.index
@@ -199,9 +203,9 @@ namespace
             << " KE " << kinetic_energy
             << " PE " << potential_energy
             << " limit " << CLAMP_TOTAL_ENERGY
-            << " dot(r,v_old) " << dot(p.pos, old_vel)
+            << " dot(r,v_old) " << dot(pos, old_vel)
             << " v old " << magnitude(old_vel) << " →" << old_vel
-            << " v new " << magnitude(p.vel) << " →" << p.vel
+            << " v new " << magnitude(curr_vel) << " →" << curr_vel
             << enable_plain_vec_format
             // << " pos" << p.pos
             << std::fixed
@@ -233,6 +237,8 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         std::ostringstream file_line;
         std::ostringstream cons_line;
         auto &p = ctx.particles[i];
+        Vec3 pos = vload(p.pos);
+        Vec3 vel = vload(p.vel);
         float charge_percent = (p.charge / E_CHARGE) * 100.0f;
         auto append_lines = [&](std::string append_text)
         {
@@ -264,15 +270,16 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
             return mag_vec;
         };
 
-        double total_force_mag = append_force_entry("tot", p.total_force);
+        Vec3 total_force_vec = vload(p.total_force);
+        double total_force_mag = append_force_entry("tot", total_force_vec);
 
         // log the angle of a force.
         if (total_force_mag > 1e-24)
         {
             constexpr double RAD_TO_DEG = 180.0 / PI;
-            double xy_plane_mag = std::hypot(p.total_force[0], p.total_force[1]);
-            double azimuth_deg = std::atan2(p.total_force[1], p.total_force[0]) * RAD_TO_DEG;
-            double elevation_deg = std::atan2(p.total_force[2], xy_plane_mag) * RAD_TO_DEG;
+            double xy_plane_mag = std::hypot(total_force_vec[0], total_force_vec[1]);
+            double azimuth_deg = std::atan2(total_force_vec[1], total_force_vec[0]) * RAD_TO_DEG;
+            double elevation_deg = std::atan2(total_force_vec[2], xy_plane_mag) * RAD_TO_DEG;
             std::ostringstream angles;
             angles << std::fixed << std::setprecision(0)
                    << " ang " << std::setw(4) << azimuth_deg << "/" << std::setw(4) << elevation_deg
@@ -290,21 +297,24 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         if (ctx.log_coulomb_details.load())
         {
-            append_force_entry("elF", p.electric_force_log);
+            append_force_entry("elF", vload(p.electric_force_log));
         }
 
         if (ctx.log_magnet_details.load())
         {
-            append_force_entry("dipo", p.dipole_dipole_force_log);
+            Vec3 dipole_force_log = vload(p.dipole_dipole_force_log);
+            append_force_entry("dipo", dipole_force_log);
             // Log dimo and move to file only (not console)
-            std::string dimo_mag_str = format_exp(magnitude(p.dipole_with_moving_charge_forces_log));
-            file_line << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << p.dipole_with_moving_charge_forces_log;
-            std::string move_mag_str = format_exp(magnitude(p.lorentz_force_log));
-            file_line << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << p.lorentz_force_log;
+            Vec3 dipole_move_log = vload(p.dipole_with_moving_charge_forces_log);
+            std::string dimo_mag_str = format_exp(magnitude(dipole_move_log));
+            file_line << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << dipole_move_log;
+            Vec3 lorentz_force_log = vload(p.lorentz_force_log);
+            std::string move_mag_str = format_exp(magnitude(lorentz_force_log));
+            file_line << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << lorentz_force_log;
         }
 
-        double vel_mag = magnitude(p.vel);
-        double pos_mag = magnitude(p.pos);
+        double vel_mag = magnitude(vel);
+        double pos_mag = magnitude(pos);
         std::ostringstream pos_vel_stream;
         pos_vel_stream << std::scientific
                        << "  r " << std::setprecision(2) << pos_mag
@@ -317,13 +327,16 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
             float planck = static_cast<float>((mvr / PLANK) * 100.0);
             if (planck > 100)
             {
-                p.vel = p.vel * 0.9;
+                Vec3 new_vel = vel * 0.9;
+                vstore(p.vel, new_vel);
+                vel = new_vel;
+                vel_mag = magnitude(vel);
                 p.clamped = true;
             }
             double pe = 0.0;
-            double ke = 0.5 * p.mass * magnitude_sq(p.vel);
+            double ke = 0.5 * p.mass * magnitude_sq(vel);
             total_ke += ke;
-            double dist_from_center = magnitude(p.pos);
+            double dist_from_center = magnitude(pos);
             if (p.type == ELECTRON && dist_from_center > R0_POTENTIAL_WELL)
             {
                 // Use average charge, otherwise total energy fluctuation makes it difficult to
@@ -361,7 +374,8 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         {
             if (i == j)
                 continue;
-            double dist_sq = magnitude_sq(p.pos - ctx.particles[j].pos);
+            Vec3 other_pos = vload(ctx.particles[j].pos);
+            double dist_sq = magnitude_sq(pos - other_pos);
             if (dist_sq < min_dist_sq)
             {
                 min_dist_sq = dist_sq;
@@ -372,7 +386,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         const auto &nearest_p = ctx.particles[nearest_idx];
         file_line << " Near " << std::setprecision(1) << nearest_dist << " to " << nearest_p.type_str + std::to_string(nearest_idx);
 
-        auto angle = dot(p.pos, p.vel);
+        double angle = dot(pos, vel);
         std::ostringstream angle_value;
         angle_value << " ∠" << std::setprecision(1) << std::setw(8) << angle;
         append_lines(angle_value.str());
@@ -388,7 +402,6 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         p.n_clamped = 0;
         p.max_energy = -100;
         p.min_energy = 100;
-        p.prev_dipole_forces_for_log = p.dipole_with_moving_charge_forces_log;
     }
     prev_highest_energy_idx = curr_highest_energy_idx;
 
@@ -407,14 +420,17 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
             << std::scientific << std::setprecision(2)
             << "  dt " << ctx.time_step_duration.load()
             << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
-            << "   n" << std::setw(5) << n_logs
-            << "  stepsΔ " << (delta_steps / 1024) << "k "
-            << "  detailed logs " << (ctx.num_detailed_file_logs - prev_detailed_logs);
+            << "   n" << std::setw(5) << n_logs;
+    if (delta_steps > 1024)
+        summary << "  stepsΔ " << (delta_steps / 1024) << "k ";
+    else
+        summary << "  stepsΔ " << delta_steps;
+    summary << "  detailed logs " << (ctx.num_detailed_file_logs.load() - prev_detailed_logs);
     if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
     {
         summary << "interval " << current_log_interval_ms << " ms";
     }
-    prev_detailed_logs = ctx.num_detailed_file_logs;
+    prev_detailed_logs = ctx.num_detailed_file_logs.load();
     summary << "\n";
 
     std::string summary_text = summary.str();
@@ -433,11 +449,14 @@ namespace
         for (size_t i = 0; i < ctx.particles.size(); ++i)
         {
             auto &p = ctx.particles[i];
-            if (magnitude_sq(p.pos) > DONT_ESCAPE_RADIUS_SQ)
+            Vec3 pos = vload(p.pos);
+            if (magnitude_sq(pos) > DONT_ESCAPE_RADIUS_SQ)
             {
-                std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Setting velocity to zero.  Was: " << p.vel << "\n";
-                p.vel = {0.0, 0.0, 0.0};
-                p.pos = normalize(p.pos) * DONT_ESCAPE_RADIUS * 0.98;
+                Vec3 vel = vload(p.vel);
+                std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Setting velocity to zero.  Was: " << vel << "\n";
+                vset_zero(p.vel);
+                Vec3 clamped_pos = normalize(pos) * DONT_ESCAPE_RADIUS * 0.98;
+                vstore(p.pos, clamped_pos);
             }
         }
     }
@@ -477,7 +496,9 @@ namespace
 
     double calcPairForces(Particle &p1, Particle &p2, SimulationContext &ctx)
     {
-        Vec3 dist_vec = p2.pos - p1.pos;
+        Vec3 p1_pos = vload(p1.pos);
+        Vec3 p2_pos = vload(p2.pos);
+        Vec3 dist_vec = p2_pos - p1_pos;
         double dist_mag_sq = magnitude_sq(dist_vec);
 
         /*
@@ -491,8 +512,10 @@ namespace
         double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_mag_squared_safe;
         Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
 
-        p1.e_force -= e_force_vec;
-        p2.e_force += e_force_vec;
+        // p1.e_force -= e_force_vec;
+        vsub_eq(p1.e_force, e_force_vec);
+        // p2.e_force += e_force_vec;
+        vadd_eq(p2.e_force, e_force_vec);
 
         // Track force sources for visualization
         Vec3 force_on_p1 = e_force_vec * -1.0;
@@ -500,20 +523,24 @@ namespace
         // Force on p1 comes FROM p2
         if (p2.type == PROTON)
         {
-            p1.e_force_from_protons += force_on_p1;
+            // p1.e_force_from_protons += force_on_p1;
+            vadd_eq(p1.e_force_from_protons, force_on_p1);
         }
         else
         {
-            p1.e_force_from_elctrns += force_on_p1;
+            // p1.e_force_from_elctrns += force_on_p1;
+            vadd_eq(p1.e_force_from_elctrns, force_on_p1);
         }
         // Force on p2 comes FROM p1
         if (p1.type == PROTON)
         {
-            p2.e_force_from_protons += force_on_p2;
+            // p2.e_force_from_protons += force_on_p2;
+            vadd_eq(p2.e_force_from_protons, force_on_p2);
         }
         else
         {
-            p2.e_force_from_elctrns += force_on_p2;
+            // p2.e_force_from_elctrns += force_on_p2;
+            vadd_eq(p2.e_force_from_elctrns, force_on_p2);
         }
 
         /*
@@ -535,8 +562,8 @@ namespace
             Reference: Jackson, "Classical Electrodynamics" 3rd ed., eq. 5.58
             https://en.wikipedia.org/wiki/Magnetic_dipole#Forces_between_two_magnetic_dipoles
         */
-        Vec3 p1_dipole_moment = p1.magnet_dir * p1.magnet_strength;
-        Vec3 p2_dipole_moment = p2.magnet_dir * p2.magnet_strength;
+        Vec3 p1_dipole_moment = vload(p1.magnet_dir) * p1.magnet_strength;
+        Vec3 p2_dipole_moment = vload(p2.magnet_dir) * p2.magnet_strength;
 
         double p1_moment_dot_rhat = dot(p1_dipole_moment, unit_dist_vec);
         double p2_moment_dot_rhat = dot(p2_dipole_moment, unit_dist_vec);
@@ -556,8 +583,10 @@ namespace
 
         Vec3 dipole_dipole_force_on_p2 = net_dipole_components * dipole_force_prefactor;
 
-        p1.dipole_dipole_force -= dipole_dipole_force_on_p2;
-        p2.dipole_dipole_force += dipole_dipole_force_on_p2;
+        // p1.dipole_dipole_force -= dipole_dipole_force_on_p2;
+        vsub_eq(p1.dipole_dipole_force, dipole_dipole_force_on_p2);
+        // p2.dipole_dipole_force += dipole_dipole_force_on_p2;
+        vadd_eq(p2.dipole_dipole_force, dipole_dipole_force_on_p2);
 
         /*
             MAGNETIC INTERACTION 2 and 3 of 4: DIPOLE ↔ MOVING CHARGE B-FIELD
@@ -591,25 +620,29 @@ namespace
         double inverse_softened_distance_cubed = 1.0 / softened_distance_cubed;
 
         // Force on p2's dipole from p1's moving charge B-field
-        Vec3 mu2_cross_v1 = cross(p2_dipole_moment, p1.vel);
+        Vec3 p1_vel = vload(p1.vel);
+        Vec3 mu2_cross_v1 = cross(p2_dipole_moment, p1_vel);
         double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec);
         double charge_field_coeff_p1 = K_MAGNETIC * p1.charge * inverse_softened_distance_cubed;
-        Vec3 dipole_force_on_p2_from_p1_moving_charge =
-            (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_field_coeff_p1;
+        Vec3 dipole_force_on_p2_from_p1_moving_charge = (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_field_coeff_p1;
 
-        p2.dipole_with_moving_charge_forces += dipole_force_on_p2_from_p1_moving_charge;
-        p1.dipole_with_moving_charge_forces -= dipole_force_on_p2_from_p1_moving_charge;
+        // p2.dipole_with_moving_charge_forces += dipole_force_on_p2_from_p1_moving_charge;
+        vadd_eq(p2.dipole_with_moving_charge_forces, dipole_force_on_p2_from_p1_moving_charge);
+        // p1.dipole_with_moving_charge_forces -= dipole_force_on_p2_from_p1_moving_charge;
+        vsub_eq(p1.dipole_with_moving_charge_forces, dipole_force_on_p2_from_p1_moving_charge);
 
         // Force on p1's dipole from p2's moving charge B-field
         Vec3 unit_vec_from_p2_to_p1 = -1.0 * unit_dist_vec;
-        Vec3 mu1_cross_v2 = cross(p1_dipole_moment, p2.vel);
+        Vec3 p2_vel = vload(p2.vel);
+        Vec3 mu1_cross_v2 = cross(p1_dipole_moment, p2_vel);
         double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_vec_from_p2_to_p1);
         double charge_field_coeff_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
-        Vec3 dipole_force_on_p1_from_p2_moving_charge =
-            (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
+        Vec3 dipole_force_on_p1_from_p2_moving_charge = (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
 
-        p1.dipole_with_moving_charge_forces += dipole_force_on_p1_from_p2_moving_charge;
-        p2.dipole_with_moving_charge_forces -= dipole_force_on_p1_from_p2_moving_charge;
+        // p1.dipole_with_moving_charge_forces += dipole_force_on_p1_from_p2_moving_charge;
+        vadd_eq(p1.dipole_with_moving_charge_forces, dipole_force_on_p1_from_p2_moving_charge);
+        // p2.dipole_with_moving_charge_forces -= dipole_force_on_p1_from_p2_moving_charge;
+        vsub_eq(p2.dipole_with_moving_charge_forces, dipole_force_on_p1_from_p2_moving_charge);
 
         /*
             MAGNETIC INTERACTIONS 4 of 4: MOVING CHARGES ↔ MAGNETIC FIELDS
@@ -644,11 +677,12 @@ namespace
 
         // B-field at p2's location from p1's moving charge (Biot-Savart)
         Vec3 B_biot_savart_from_p1_at_p2 = (K_MAGNETIC * p1.charge / dist_mag_squared_safe) *
-                                           cross(p1.vel, unit_dist_vec);
+                                           cross(p1_vel, unit_dist_vec);
 
         // Total B-field at p2 from p1 (both dipole and moving charge contributions)
         Vec3 B_total_from_p1_at_p2 = B_dipole_from_p1_at_p2 + B_biot_savart_from_p1_at_p2;
-        p2.B_field += B_total_from_p1_at_p2;
+        // p2.B_field += B_total_from_p1_at_p2;
+        vadd_eq(p2.B_field, B_total_from_p1_at_p2);
 
         // B-field at p1's location from p2's dipole
         Vec3 dipole_field_projection_from_p2 = 3.0 * p2_moment_dot_rhat * unit_vec_from_p2_to_p1;
@@ -657,11 +691,12 @@ namespace
 
         // B-field at p1's location from p2's moving charge (Biot-Savart)
         Vec3 B_biot_savart_from_p2_at_p1 = (K_MAGNETIC * p2.charge / dist_mag_squared_safe) *
-                                           cross(p2.vel, unit_vec_from_p2_to_p1);
+                                           cross(p2_vel, unit_vec_from_p2_to_p1);
 
         // Total B-field at p1 from p2 (both dipole and moving charge contributions)
         Vec3 B_total_from_p2_at_p1 = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
-        p1.B_field += B_total_from_p2_at_p1;
+        // p1.B_field += B_total_from_p2_at_p1;
+        vadd_eq(p1.B_field, B_total_from_p2_at_p1);
 
         // Detailed logging (optional)
 #if used
@@ -710,16 +745,24 @@ namespace
                 - Interaction 4: Force on this moving charge from other particles' MOVING CHARGE fields
         */
 
-        p.lorentz_force = p.charge * cross(p.vel, p.B_field);
+        Vec3 p_vel = vload(p.vel);
+        Vec3 p_B_field = vload(p.B_field);
+        Vec3 lorentz_force = p.charge * cross(p_vel, p_B_field);
+        vstore(p.lorentz_force, lorentz_force);
+
         // Total force from electric and magnetic sources
-        p.total_force = p.e_force + p.dipole_dipole_force + p.dipole_with_moving_charge_forces + p.lorentz_force;
+        Vec3 p_e_force = vload(p.e_force);
+        Vec3 p_dipole_dipole_force = vload(p.dipole_dipole_force);
+        Vec3 p_dipole_with_moving_charge_forces = vload(p.dipole_with_moving_charge_forces);
+        Vec3 total_force = p_e_force + p_dipole_dipole_force + p_dipole_with_moving_charge_forces + lorentz_force;
+        vstore(p.total_force, total_force);
 
         // Save for logging
-        p.electric_force_log = p.e_force;
-        p.dipole_with_moving_charge_forces_log = p.dipole_with_moving_charge_forces;
-        p.dipole_dipole_force_log = p.dipole_dipole_force;
-        p.lorentz_force_log = p.lorentz_force;
-        p.B_field_log = p.B_field;
+        vstore(p.electric_force_log, vload(p.e_force));
+        vstore(p.dipole_with_moving_charge_forces_log, vload(p.dipole_with_moving_charge_forces));
+        vstore(p.dipole_dipole_force_log, vload(p.dipole_dipole_force));
+        vstore(p.lorentz_force_log, lorentz_force);
+        vstore(p.B_field_log, vload(p.B_field));
 
 #if used
         // Dipole force anomaly detection
@@ -754,41 +797,52 @@ namespace
         constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;
         constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30;
 
-        double B_field_mag_sq = magnitude_sq(p.B_field);
+        double B_field_mag_sq = magnitude_sq(p_B_field);
         if (B_field_mag_sq > MAGNET_DIR_MIN_FIELD_SQ)
         {
-            Vec3 desired_dir = normalize(p.B_field);
-            Vec3 blended_dir = p.magnet_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) +
+            Vec3 desired_dir = normalize(p_B_field);
+            Vec3 current_magnet_dir = vload(p.magnet_dir);
+            Vec3 blended_dir = current_magnet_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) +
                                desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
             double blended_mag_sq = magnitude_sq(blended_dir);
             if (blended_mag_sq > MAGNET_DIR_MIN_BLEND_NORM_SQ)
             {
-                p.magnet_dir = normalize(blended_dir);
+                // p.magnet_dir = normalize(blended_dir);
+                vstore(p.magnet_dir, normalize(blended_dir));
             }
             else
             {
-                p.magnet_dir = desired_dir;
+                // p.magnet_dir = desired_dir;
+                vstore(p.magnet_dir, desired_dir);
             }
         }
 #endif
 
         // Update visualization force components
-        p.e_f_from_elctrns_for_vis = p.e_force_from_elctrns;
-        p.e_f_from_protons_for_vis = p.e_force_from_protons;
+        // p.e_f_from_elctrns_for_vis = p.e_force_from_elctrns;
+        vstore(p.e_f_from_elctrns_for_vis, vload(p.e_force_from_elctrns));
+        // p.e_f_from_protons_for_vis = p.e_force_from_protons;
+        vstore(p.e_f_from_protons_for_vis, vload(p.e_force_from_protons));
 
         // Integrate motion: F = ma → a = F/m
-        Vec3 accel = p.total_force / p.mass;
-        p.vel = p.vel + accel * dt;
-        p.pos = p.pos + p.vel * dt;
+        // Vec3 total_force = vload(p.total_force);  // Already declared above
+        Vec3 accel = total_force / p.mass;
+        // Vec3 p_vel = vload(p.vel);  // Already declared above
+        p_vel = p_vel + accel * dt;
+        vstore(p.vel, p_vel);
+        Vec3 p_pos = vload(p.pos);
+        p_pos = p_pos + p_vel * dt;
+        vstore(p.pos, p_pos);
 
         // Energy calculations and clamping
-        double ke = 0.5 * p.mass * magnitude_sq(p.vel);
+        double ke = 0.5 * p.mass * magnitude_sq(p_vel);
         double total_energy = ke;
         double pe = 0;
 
         if (p.type == ELECTRON)
         {
-            double r = magnitude(p.pos);
+            // double r = magnitude(p.pos);
+            double r = magnitude(p_pos);
             if (r > R0_POTENTIAL_WELL)
             {
                 pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) *
@@ -796,12 +850,14 @@ namespace
                 total_energy += pe;
 
                 // Energy clamping to prevent escape
-                if (dot(p.pos, p.vel) > 0.0)
+                Vec3 p_pos = vload(p.pos);
+                Vec3 p_vel = vload(p.vel);
+                if (dot(p_pos, p_vel) > 0.0)
                 {
                     if (total_energy > CLAMP_TOTAL_ENERGY)
                     {
-                        Vec3 old_vel = p.vel;
-                        p.vel = p.vel * 0.9;
+                        Vec3 old_vel = p_vel;
+                        vstore(p.vel, p_vel * 0.9);
                         p.clamped = true;
                         p.n_clamped += 1;
                         logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);
@@ -821,6 +877,32 @@ namespace
 void physics_calc_thread(SimulationContext *ctx)
 {
     ctx->simulation_time = 0.0;
+
+    std::cout << "\n=== PHYSICS THREAD STARTING ===" << std::endl;
+    std::cout << "use_parallel_force_calc = " << ctx->use_parallel_force_calc.load() << std::endl;
+    std::cout << "Number of particles = " << ctx->particles.size() << std::endl;
+
+    // Initialize thread pool if parallel mode is enabled
+    std::unique_ptr<ThreadPool> thread_pool;
+
+    if (ctx->use_parallel_force_calc.load())
+    {
+        // Thread pool size = number of hardware threads - 1
+        // (reserve one for the main/render thread)
+        size_t num_threads = std::max(1u, std::thread::hardware_concurrency() - 1);
+        thread_pool = std::make_unique<ThreadPool>(num_threads);
+
+        std::cout << ">>> PARALLEL MODE ENABLED <<<" << std::endl;
+        std::cout << "Thread pool initialized with " << num_threads
+                  << " threads for " << ctx->particles.size() << " particles" << std::endl;
+    }
+    else
+    {
+        std::cout << ">>> SERIAL MODE (no parallelization) <<<" << std::endl;
+    }
+    std::cout << "=== PHYSICS THREAD RUNNING ===" << std::endl
+              << std::endl;
+
     while (ctx->run_physics_calc_thread)
     {
         double current_phase = 0.0;
@@ -829,12 +911,12 @@ void physics_calc_thread(SimulationContext *ctx)
 
         for (auto &p : ctx->particles)
         {
-            p.e_force = {0, 0, 0};
-            p.dipole_with_moving_charge_forces = {0, 0, 0};
-            p.e_force_from_elctrns = {0, 0, 0};
-            p.e_force_from_protons = {0, 0, 0};
-            p.B_field = {0, 0, 0};
-            p.dipole_dipole_force = {0, 0, 0};
+            vset_zero(p.e_force);
+            vset_zero(p.dipole_with_moving_charge_forces);
+            vset_zero(p.e_force_from_elctrns);
+            vset_zero(p.e_force_from_protons);
+            vset_zero(p.B_field);
+            vset_zero(p.dipole_dipole_force);
             current_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
             p.charge = p.base_charge * (1.0 + cos(current_phase));
             p.magnet_strength = p.base_magnet * (1.0 + cos(current_phase + PI));
@@ -842,16 +924,72 @@ void physics_calc_thread(SimulationContext *ctx)
 
         double min_dist_sq_this_step = std::numeric_limits<double>::max();
 
-        for (size_t i = 0; i < ctx->particles.size(); ++i)
+        // Force calculation: use parallel or serial depending on flag
+        if (ctx->use_parallel_force_calc.load() && thread_pool)
         {
-            for (size_t j = i + 1; j < ctx->particles.size(); ++j)
+            // PARALLEL VERSION - particle-level parallelization with better load balancing
+            const size_t num_particles = ctx->particles.size();
+            const size_t num_threads = thread_pool->size();
+
+            // Use atomic counter for dynamic work distribution (better load balancing)
+            std::atomic<size_t> next_particle{0};
+
+            // Launch worker threads
+            for (size_t thread_id = 0; thread_id < num_threads; ++thread_id)
             {
-                auto &p2 = ctx->particles[j];
-                auto &p1 = ctx->particles[i];
-                double dist_mag_sq = calcPairForces(p1, p2, *ctx);
-                if (dist_mag_sq < min_dist_sq_this_step)
+                thread_pool->enqueue([ctx, num_particles, &next_particle]()
                 {
-                    min_dist_sq_this_step = dist_mag_sq;
+                    // Each thread grabs the next available particle dynamically
+                    while (true)
+                    {
+                        size_t i = next_particle.fetch_add(1, std::memory_order_relaxed);
+                        if (i >= num_particles)
+                            break;
+
+                        auto& p1 = ctx->particles[i];
+
+                        // Calculate forces with all particles after this one
+                        for (size_t j = i + 1; j < num_particles; ++j)
+                        {
+                            auto& p2 = ctx->particles[j];
+                            calcPairForces(p1, p2, *ctx);
+                        }
+                    }
+                });
+            }
+
+            // Wait for all threads to complete
+            thread_pool->wait();
+
+            // Calculate min distance serially (fast, happens once per timestep)
+            for (size_t i = 0; i < num_particles; ++i)
+            {
+                Vec3 p1_pos = vload(ctx->particles[i].pos);
+                for (size_t j = i + 1; j < num_particles; ++j)
+                {
+                    Vec3 p2_pos = vload(ctx->particles[j].pos);
+                    double dist_sq = magnitude_sq(p2_pos - p1_pos);
+                    if (dist_sq < min_dist_sq_this_step)
+                    {
+                        min_dist_sq_this_step = dist_sq;
+                    }
+                }
+            }
+        }
+        else
+        {
+            // SERIAL VERSION (original code)
+            for (size_t i = 0; i < ctx->particles.size(); ++i)
+            {
+                for (size_t j = i + 1; j < ctx->particles.size(); ++j)
+                {
+                    auto &p2 = ctx->particles[j];
+                    auto &p1 = ctx->particles[i];
+                    double dist_mag_sq = calcPairForces(p1, p2, *ctx);
+                    if (dist_mag_sq < min_dist_sq_this_step)
+                    {
+                        min_dist_sq_this_step = dist_mag_sq;
+                    }
                 }
             }
         }
@@ -871,5 +1009,6 @@ void physics_calc_thread(SimulationContext *ctx)
         ctx->simulation_time = sim_time;
         ctx->time_steps_this_frame++;
         ctx->n_time_steps++;
+        // cout << " t" << ctx->n_time_steps << " ";
     }
 }

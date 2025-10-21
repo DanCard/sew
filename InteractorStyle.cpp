@@ -90,10 +90,12 @@ int KeyPressInteractorStyle::find_furthest_moving_away()
     for (size_t i = 0; i < context->particles.size(); ++i)
     {
         const auto &p = context->particles[i];
-        double dot_product = dot(p.pos, p.vel);
+        // double dot_product = dot(p.pos, p.vel);
+        double dot_product = dot(vload(p.pos), vload(p.vel));
         if (dot_product > 0)
         {
-            double dist_sq = magnitude_sq(p.pos);
+            // double dist_sq = magnitude_sq(p.pos);
+            double dist_sq = magnitude_sq(vload(p.pos));
             if (dist_sq > max_dist_sq)
             {
                 max_dist_sq = dist_sq;
@@ -133,7 +135,8 @@ int KeyPressInteractorStyle::pickParticleUnderCursor()
 
 void KeyPressInteractorStyle::flipMagneticDipole(Particle &particle) const
 {
-    Vec3 dir = particle.magnet_dir;
+    // Vec3 dir = particle.magnet_dir;
+    Vec3 dir = vload(particle.magnet_dir);
     double mag_sq = magnitude_sq(dir);
     if (!std::isfinite(mag_sq) || mag_sq < 1e-12)
     {
@@ -141,7 +144,8 @@ void KeyPressInteractorStyle::flipMagneticDipole(Particle &particle) const
         mag_sq = 1.0;
     }
     double inv_mag = 1.0 / std::sqrt(mag_sq);
-    particle.magnet_dir = (dir * inv_mag) * -1.0;
+    // particle.magnet_dir = (dir * inv_mag) * -1.0;
+    vstore(particle.magnet_dir, (dir * inv_mag) * -1.0);
 }
 
 void KeyPressInteractorStyle::OnKeyPress()
@@ -170,12 +174,16 @@ void KeyPressInteractorStyle::OnKeyPress()
         if (furthest_idx != -1)
         {
             Particle &p = context->particles[furthest_idx];
-            Vec3 old_vel = p.vel;
-            double speed = magnitude(p.vel);
-            Vec3 direction_to_origin = normalize(Vec3{0, 0, 0} - p.pos);
-            p.vel = direction_to_origin * speed;
+            // Vec3 old_vel = p.vel;
+            Vec3 old_vel = vload(p.vel);
+            double speed = magnitude(old_vel);
+            // Vec3 direction_to_origin = normalize(Vec3{0, 0, 0} - p.pos);
+            Vec3 direction_to_origin = normalize(Vec3{0, 0, 0} - vload(p.pos));
+            // p.vel = direction_to_origin * speed;
+            Vec3 new_vel = direction_to_origin * speed;
+            vstore(p.vel, new_vel);
             std::cout << "\n>>> REDIRECTED FURTHEST PARTICLE moving away " << furthest_idx << " TOWARDS ORIGIN ."
-                      << " Was: " << old_vel << "  Now: " << p.vel << "\n"
+                      << " Was: " << old_vel << "  Now: " << new_vel << "\n"
                       << std::flush;
         }
     }
@@ -185,8 +193,10 @@ void KeyPressInteractorStyle::OnKeyPress()
         if (furthest_idx != -1)
         {
             Particle &p = context->particles[furthest_idx];
-            double vel_mag = magnitude(p.vel);
-            p.vel = {0.0, 0.0, 0.0};
+            // double vel_mag = magnitude(p.vel);
+            double vel_mag = magnitude(vload(p.vel));
+            // p.vel = {0.0, 0.0, 0.0};
+            vstore(p.vel, Vec3{0.0, 0.0, 0.0});
             std::cout << "\n>>> VELOCITY ZEROED FOR FURTHEST PARTICLE " << furthest_idx
                       << " THAT WAS MOVING AWAY FROM ORIGIN .  Was: " << vel_mag << "\n"
                       << std::flush;
@@ -318,13 +328,16 @@ void KeyPressInteractorStyle::OnKeyPress()
         if (particle_idx != -1)
         {
             Particle &p = context->particles[particle_idx];
-            double speed = magnitude(p.vel);
-            Vec3 direction_to_origin = normalize(Vec3{0.0, 0.0, 0.0} - p.pos);
+            // double speed = magnitude(p.vel);
+            double speed = magnitude(vload(p.vel));
+            // Vec3 direction_to_origin = normalize(Vec3{0.0, 0.0, 0.0} - p.pos);
+            Vec3 direction_to_origin = normalize(Vec3{0.0, 0.0, 0.0} - vload(p.pos));
             if (!std::isfinite(magnitude_sq(direction_to_origin)) || magnitude_sq(direction_to_origin) < 1e-20)
             {
                 direction_to_origin = {0.0, 0.0, 0.0};
             }
-            p.vel = direction_to_origin * speed;
+            // p.vel = direction_to_origin * speed;
+            vstore(p.vel, direction_to_origin * speed);
             std::string label = (p.type == ELECTRON ? "E" : "P") + std::to_string(particle_idx);
             std::cout << "\n>>> PARTICLE " << label << " REDIRECTED TOWARD ORIGIN <<<\n"
                       << std::flush;
