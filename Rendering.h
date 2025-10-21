@@ -24,3 +24,7 @@ void updateParticleActors(SimulationContext* ctx);
 void SetupScene(vtkRenderer* renderer, const SimulationContext& ctx);
 void SetupCamera(vtkRenderer* renderer, SimulationContext& ctx);
 void RestoreInitialCameraPose(vtkRenderer* renderer, const SimulationContext& ctx);
+
+// Camera orbit animation
+void StartCameraOrbit(SimulationContext& ctx);
+void UpdateCameraOrbit(vtkRenderer* renderer, SimulationContext& ctx);

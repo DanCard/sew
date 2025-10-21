@@ -33,6 +33,7 @@ namespace
             << "  l             : Toggle dynamic periodic logging\n"
             << "  [             : Shorten log interval\n"
             << "  ]             : Lengthen log interval\n"
+            << "  o             : Orbit camera around scene (10 second circle)\n"
             << "  Home          : Reset camera to initial view\n"
             << "  Ctrl+Shift+f  : Toggle force detail logging\n"
             << "  Ctrl+Shift+c  : Toggle Coulomb detail logging\n"
@@ -199,12 +200,12 @@ void KeyPressInteractorStyle::OnKeyPress()
             Particle &p = context->particles[particle_idx];
             flipMagneticDipole(p);
             std::string label = (p.type == ELECTRON ? "E" : "P") + std::to_string(particle_idx);
-            std::cout << "\n>>> MAGNETIC DIPOLE FLIPPED FOR " << label << " <<<\n"
+            std::cout << ">>> MAGNETIC DIPOLE FLIPPED FOR " << label << " <<<\n"
                       << std::flush;
         }
         else
         {
-            std::cout << "\n>>> No particle under cursor to flip magnetic dipole <<<\n"
+            std::cout << ">>> No particle under cursor to flip magnetic dipole <<<\n"
                       << std::flush;
         }
     }
@@ -293,7 +294,21 @@ void KeyPressInteractorStyle::OnKeyPress()
             {
                 render_window->Render();
             }
-            std::cout << "\n>>> CAMERA RESET TO INITIAL VIEW <<<\n"
+            std::cout << ">>> CAMERA RESET TO INITIAL VIEW <<<\n"
+                      << std::flush;
+        }
+    }
+    else if (key == "o")
+    {
+        if (context->renderer)
+        {
+            StartCameraOrbit(*context);
+            std::cout << "\n>>> CAMERA ORBIT STARTED (10 second full circle) <<<\n"
+                      << std::flush;
+        }
+        else
+        {
+            std::cout << ">>> Camera orbit requires renderer <<<\n"
                       << std::flush;
         }
     }
@@ -316,7 +331,7 @@ void KeyPressInteractorStyle::OnKeyPress()
         }
         else
         {
-            std::cout << "\n>>> No particle under cursor to redirect <<<\n"
+            std::cout << ">>> No particle under cursor to redirect <<<\n"
                       << std::flush;
         }
     }

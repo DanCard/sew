@@ -73,6 +73,7 @@ void vtkTimerCallback(vtkObject *, unsigned long, void *client_data, void *)
     auto *ctx = static_cast<SimulationContext *>(client_data);
     ctx->timer_log->StartTimer();
     updateParticleActors(ctx);
+    UpdateCameraOrbit(ctx->renderer, *ctx);
     updateUI(ctx);
     ctx->renderer->GetRenderWindow()->Render();
     handlePeriodicLogging(ctx);

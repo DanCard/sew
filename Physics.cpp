@@ -72,15 +72,15 @@ namespace
         std::tm *tm_ptr = &tm_buf;
 #endif
         std::ostringstream oss;
-        oss << "physics-" << std::put_time(tm_ptr, "%Y%m%d-%H%M%S") << ".log";
+        oss << "periodic-" << std::put_time(tm_ptr, "%Y%m%d-%H%M%S") << ".log";
         std::filesystem::path log_path = std::filesystem::path(PHYSICS_LOG_DIR) / oss.str();
         return log_path.string();
     }
 
-    std::ofstream &physicsLogStream()
+    std::ofstream &intervalLogStream()
     {
         static const std::string log_filename = makePhysicsLogFilename();
-        static std::ofstream log_file(log_filename, std::ios::out | std::ios::trunc);
+        static std::ofstream log_file("interval-" + log_filename, std::ios::out | std::ios::trunc);
         return log_file;
     }
 
@@ -90,7 +90,7 @@ namespace
         {
             std::string base_filename = makePhysicsLogFilename();
             std::filesystem::path base_path = base_filename;
-            std::filesystem::path detailed_path = base_path.parent_path() / (base_path.stem().string() + "-detailed" + base_path.extension().string());
+            std::filesystem::path detailed_path = base_path.parent_path() / ("detailed-" + base_path.stem().string() + base_path.extension().string());
             return detailed_path.string();
         }();
         static std::ofstream detailed_log(detailed_filename, std::ios::out | std::ios::trunc);
@@ -99,7 +99,7 @@ namespace
 
     void writeAllParticleLog(const std::string &text)
     {
-        auto &stream = physicsLogStream();
+        auto &stream = intervalLogStream();
         if (!stream.is_open())
             return;
         stream << text;
@@ -194,7 +194,6 @@ namespace
             << " PE " << potential_energy
             << " limit " << CLAMP_TOTAL_ENERGY
             << " dot(r,v_old) " << dot(p.pos, old_vel)
-            << std::defaultfloat
             << " v old " << magnitude(old_vel) << " →" << old_vel
             << " v new " << magnitude(p.vel) << " →" << p.vel
             << enable_plain_vec_format
@@ -357,10 +356,8 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         }
         double nearest_dist = std::sqrt(min_dist_sq);
         const auto &nearest_p = ctx.particles[nearest_idx];
-        std::string nearest_label = (nearest_p.type == ELECTRON ? "E" : "P") + std::to_string(nearest_idx);
-        std::ostringstream nearest;
-        nearest << " Near " << nearest_dist << " to " << nearest_label;
-        append_lines(nearest.str());
+        file_line << " Near " << std::setprecision(1) << nearest_dist << " to " << nearest_p.type_str + std::to_string(nearest_idx);
+
         auto angle = dot(p.pos, p.vel);
         std::ostringstream angle_value;
         angle_value << " ∠" << std::setprecision(1) << std::setw(8) << angle;
@@ -390,7 +387,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
     prev_logged_step_count = total_steps;
 
     std::ostringstream summary;
-    summary << "\t\t\t ke " << std::setprecision(1) << std::scientific << total_ke
+    summary << "\t ke " << std::setprecision(1) << std::scientific << total_ke
             << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
     summary << "\t sim time: " << ctx.simulation_time
             << std::scientific << std::setprecision(2)
@@ -437,14 +434,22 @@ namespace
 
         Vec3 force_on_p1 = e_force_vec * -1.0;
         Vec3 force_on_p2 = e_force_vec;
+        // Force on p1 comes FROM p2
         if (p2.type == PROTON)
         {
             p1.e_force_from_protons += force_on_p1; // Only used for visualization / debug.
-            p2.e_force_from_protons += force_on_p2;
         }
         else
         {
             p1.e_force_from_elctrns += force_on_p1; // Only used for visualization / debug.
+        }
+        // Force on p2 comes FROM p1
+        if (p1.type == PROTON)
+        {
+            p2.e_force_from_protons += force_on_p2;
+        }
+        else
+        {
             p2.e_force_from_elctrns += force_on_p2;
         }
 
@@ -810,14 +815,22 @@ namespace
         // Track force sources for visualization
         Vec3 force_on_p1 = e_force_vec * -1.0;
         Vec3 force_on_p2 = e_force_vec;
+        // Force on p1 comes FROM p2
         if (p2.type == PROTON)
         {
             p1.e_force_from_protons += force_on_p1;
-            p2.e_force_from_protons += force_on_p2;
         }
         else
         {
             p1.e_force_from_elctrns += force_on_p1;
+        }
+        // Force on p2 comes FROM p1
+        if (p1.type == PROTON)
+        {
+            p2.e_force_from_protons += force_on_p2;
+        }
+        else
+        {
             p2.e_force_from_elctrns += force_on_p2;
         }
 
@@ -1106,8 +1119,7 @@ namespace
                     if (total_energy > CLAMP_TOTAL_ENERGY)
                     {
                         Vec3 old_vel = p.vel;
-                        double vel_scale_clamp = std::sqrt(CLAMP_TOTAL_ENERGY / total_energy);
-                        p.vel = p.vel * vel_scale_clamp;
+                        p.vel = p.vel * 0.9;
                         p.clamped = true;
                         p.n_clamped += 1;
                         logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);

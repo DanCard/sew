@@ -579,3 +579,97 @@ void RestoreInitialCameraPose(vtkRenderer *renderer, const SimulationContext &ct
     camera->SetViewUp(ctx.initial_camera_view_up[0], ctx.initial_camera_view_up[1], ctx.initial_camera_view_up[2]);
     renderer->ResetCameraClippingRange();
 }
+
+void StartCameraOrbit(SimulationContext& ctx)
+{
+    if (!ctx.renderer)
+    {
+        return;
+    }
+
+    vtkCamera* camera = ctx.renderer->GetActiveCamera();
+    if (!camera)
+    {
+        return;
+    }
+
+    // Capture current camera position to orbit from there
+    double pos[3], focal[3], view_up[3];
+    camera->GetPosition(pos);
+    camera->GetFocalPoint(focal);
+    camera->GetViewUp(view_up);
+
+    ctx.orbit_start_position = {pos[0], pos[1], pos[2]};
+    ctx.orbit_focal_point = {focal[0], focal[1], focal[2]};
+    ctx.orbit_view_up = {view_up[0], view_up[1], view_up[2]};
+
+    ctx.camera_orbit_active = true;
+    ctx.orbit_start_time = std::chrono::steady_clock::now();
+}
+
+void UpdateCameraOrbit(vtkRenderer* renderer, SimulationContext& ctx)
+{
+    if (!ctx.camera_orbit_active)
+    {
+        return;
+    }
+
+    vtkCamera* camera = renderer->GetActiveCamera();
+    if (!camera)
+    {
+        ctx.camera_orbit_active = false;
+        return;
+    }
+
+    // Calculate elapsed time and progress
+    auto now = std::chrono::steady_clock::now();
+    double elapsed_seconds = std::chrono::duration<double>(now - ctx.orbit_start_time).count();
+
+    // Check if orbit is complete
+    if (elapsed_seconds >= ctx.orbit_duration_seconds)
+    {
+        // Restore to starting position and stop
+        camera->SetPosition(ctx.orbit_start_position[0], ctx.orbit_start_position[1], ctx.orbit_start_position[2]);
+        camera->SetFocalPoint(ctx.orbit_focal_point[0], ctx.orbit_focal_point[1], ctx.orbit_focal_point[2]);
+        camera->SetViewUp(ctx.orbit_view_up[0], ctx.orbit_view_up[1], ctx.orbit_view_up[2]);
+        renderer->ResetCameraClippingRange();
+        ctx.camera_orbit_active = false;
+        return;
+    }
+
+    // Calculate orbit progress (0.0 to 1.0)
+    double progress = elapsed_seconds / ctx.orbit_duration_seconds;
+    double angle_radians = progress * 2.0 * PI;  // Full circle
+
+    // Get vector from focal point to orbit start camera position
+    Vec3 to_camera = ctx.orbit_start_position - ctx.orbit_focal_point;
+
+    // Use the orbit view up as the rotation axis (typically Y-axis)
+    Vec3 up_axis = ctx.orbit_view_up;
+
+    // Project to_camera onto the plane perpendicular to up_axis to get the orbital plane
+    Vec3 to_camera_in_plane = to_camera - up_axis * dot(to_camera, up_axis);
+    double height_above_plane = dot(to_camera, up_axis);
+
+    // Create two perpendicular vectors in the orbital plane
+    Vec3 x_axis = normalize(to_camera_in_plane);
+    Vec3 y_axis = normalize(cross(up_axis, x_axis));
+
+    // Calculate new camera position using circular motion in the plane
+    double plane_radius = magnitude(to_camera_in_plane);
+    Vec3 offset_in_plane = x_axis * (plane_radius * std::cos(angle_radians)) +
+                           y_axis * (plane_radius * std::sin(angle_radians));
+    Vec3 new_position = ctx.orbit_focal_point + offset_in_plane +
+                        up_axis * height_above_plane;
+
+    // Update camera position while keeping focal point and up vector constant
+    camera->SetPosition(new_position[0], new_position[1], new_position[2]);
+    camera->SetFocalPoint(ctx.orbit_focal_point[0],
+                         ctx.orbit_focal_point[1],
+                         ctx.orbit_focal_point[2]);
+    camera->SetViewUp(ctx.orbit_view_up[0],
+                     ctx.orbit_view_up[1],
+                     ctx.orbit_view_up[2]);
+
+    renderer->ResetCameraClippingRange();
+}

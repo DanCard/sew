@@ -137,6 +137,14 @@ struct SimulationContext
     std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::time_point{};
     std::chrono::steady_clock::time_point last_fps_update_time;
     int frame_count = 0;
+
+    // Camera orbit animation state
+    bool camera_orbit_active = false;
+    std::chrono::steady_clock::time_point orbit_start_time;
+    double orbit_duration_seconds = 10.0;
+    Vec3 orbit_start_position{0.0, 0.0, 0.0};
+    Vec3 orbit_focal_point{0.0, 0.0, 0.0};
+    Vec3 orbit_view_up{0.0, 1.0, 0.0};
 };
 
 // Global context (defined in main.cpp)

@@ -42,16 +42,16 @@ void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, Simul
     }
 
     vtkNew<vtkTextActor> fps_actor, dt_actor, steps_actor, controls_actor, perf_actor;
-    perf_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
-    perf_actor->SetPosition(10, 110);
     controls_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
     controls_actor->SetPosition(10, 10);
     dt_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
-    dt_actor->SetPosition(10, 50);
+    dt_actor->SetPosition(10, 120);
     steps_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
-    steps_actor->SetPosition(10, 70);
+    steps_actor->SetPosition(10, 140);
     fps_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
-    fps_actor->SetPosition(10, 90);
+    fps_actor->SetPosition(10, 160);
+    perf_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
+    perf_actor->SetPosition(10, 180);
 
     renderer->AddActor2D(fps_actor);
     renderer->AddActor2D(dt_actor);
@@ -107,7 +107,8 @@ void updateUI(SimulationContext *ctx)
     std::string dyn_log_status = ctx->dynamic_logging_enabled ? "ON" : "OFF";
     std::string vec_detail_status = ctx->log_vector_details_to_console ? "ON" : "OFF";
     std::string controls_text =
-        "Controls: P,G,Z,L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), Up/Down(dt), '['/']'(LogInt)\n"
+        "Controls: P, G, Z, O(orbit), L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), Up/Down(dt), '['/']'(LogInt)\n"
+        "\n"
         "Force Arrows: Total (white), Electric (green), Dipole+Moving-charge (yellow), Dipole-only (orange), Lorentz (purple)\n"
         "              Electron-force (red), Proton-force (blue)";
     ctx->controls_actor->SetInput(controls_text.c_str());
