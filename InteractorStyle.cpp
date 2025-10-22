@@ -27,6 +27,7 @@ namespace
             << "  Down / -      : Decrease time-step duration\n"
             << "  p             : Redirect furthest escaping particle toward origin\n"
             << "  z             : Zero velocity of furthest escaping particle\n"
+            << "  s             : Separate closest electron pair by doubling distance\n"
             << "  m             : Flip magnetic dipole for particle under cursor\n"
             << "  Ctrl+r        : Redirect particle under cursor toward origin\n"
             << "  f             : Toggle source force arrows\n"
@@ -158,11 +159,25 @@ void KeyPressInteractorStyle::OnKeyPress()
     std::string key = this->Interactor->GetKeySym();
     if (key == "Up" || key == "equal" || key == "plus")
     {
-        context->time_step_duration = context->time_step_duration * TIME_STEP_ADJUST_FACTOR;
+        if (context->is_proximity_slowed.load())
+        {
+            std::cout << "⚠ Timestep increase ignored - currently in PROXIMITY SLOWDOWN mode (particles too close)\n"
+                      << std::flush;
+        }
+        double new_timestep = context->time_step_duration * TIME_STEP_ADJUST_FACTOR;
+        context->time_step_duration = new_timestep;
+        context->baseline_time_step = new_timestep; // Update baseline so proximity adjustment works relative to this
     }
     else if (key == "Down" || key == "minus")
     {
-        context->time_step_duration = context->time_step_duration / TIME_STEP_ADJUST_FACTOR;
+        if (context->is_proximity_slowed.load())
+        {
+            std::cout << "⚠ Timestep decrease ignored - currently in PROXIMITY SLOWDOWN mode (particles too close)\n"
+                      << std::flush;
+        }
+        double new_timestep = context->time_step_duration / TIME_STEP_ADJUST_FACTOR;
+        context->time_step_duration = new_timestep;
+        context->baseline_time_step = new_timestep; // Update baseline so proximity adjustment works relative to this
     }
     else if (key == "p") // Point it to the origin.  Redirect it to origin.
     {
@@ -189,6 +204,54 @@ void KeyPressInteractorStyle::OnKeyPress()
             p.vel = {0.0, 0.0, 0.0};
             std::cout << "\n>>> VELOCITY ZEROED FOR FURTHEST PARTICLE " << furthest_idx
                       << " THAT WAS MOVING AWAY FROM ORIGIN .  Was: " << vel_mag << "\n"
+                      << std::flush;
+        }
+    }
+    else if (key == "s" && !this->Interactor->GetControlKey() && !this->Interactor->GetShiftKey())
+    {
+        // Find the electron closest to another particle and double the separation
+        int closest_electron_idx = -1;
+        int nearest_to_electron_idx = -1;
+        double min_dist_sq = std::numeric_limits<double>::max();
+
+        for (size_t i = 0; i < context->particles.size(); ++i)
+        {
+            if (context->particles[i].type != ELECTRON)
+                continue;
+
+            for (size_t j = 0; j < context->particles.size(); ++j)
+            {
+                if (i == j)
+                    continue;
+                double dist_sq = magnitude_sq(context->particles[i].pos - context->particles[j].pos);
+                if (dist_sq < min_dist_sq)
+                {
+                    min_dist_sq = dist_sq;
+                    closest_electron_idx = i;
+                    nearest_to_electron_idx = j;
+                }
+            }
+        }
+
+        if (closest_electron_idx != -1 && nearest_to_electron_idx != -1)
+        {
+            Particle &electron = context->particles[closest_electron_idx];
+            Particle &nearest = context->particles[nearest_to_electron_idx];
+
+            double original_dist = std::sqrt(min_dist_sq);
+            Vec3 direction = normalize(electron.pos - nearest.pos);
+
+            // Move electron to double the distance from nearest particle
+            electron.pos = nearest.pos + direction * (original_dist * 2.0);
+
+            std::string e_label = "E" + std::to_string(closest_electron_idx);
+            std::string n_label = nearest.type_str + std::to_string(nearest_to_electron_idx);
+
+            std::cout << "\n>>> SEPARATED " << e_label << " from " << n_label
+                      << ": " << std::scientific << std::setprecision(2) << original_dist << " m ("
+                      << std::fixed << std::setprecision(1) << (original_dist * 1e15) << " fm)"
+                      << " → " << std::scientific << std::setprecision(2) << (original_dist * 2.0) << " m ("
+                      << std::fixed << std::setprecision(1) << (original_dist * 2.0 * 1e15) << " fm) <<<\n"
                       << std::flush;
         }
     }

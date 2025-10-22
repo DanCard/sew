@@ -106,6 +106,7 @@ struct SimulationContext
     std::vector<Particle> particles;
     std::atomic<bool> run_physics_calc_thread{true};
     std::atomic<double> time_step_duration{DEFAULT_TIME_STEP};
+    std::atomic<double> baseline_time_step{DEFAULT_TIME_STEP}; // User's preferred timestep (before proximity adjustment)
     double simulation_time = 0.0;
     std::atomic<long> n_time_steps{0};           // Total number of time steps.  For logging and or debug.
     std::atomic<long> time_steps_this_frame{0};  // For logging and or debug.
@@ -113,6 +114,7 @@ struct SimulationContext
     std::atomic<bool> dynamic_logging_enabled{false};
     // Used when we want extra logging if particles are close
     std::atomic<double> min_particle_dist_sq{0.0};
+    std::atomic<bool> is_proximity_slowed{false}; // True when timestep is reduced due to particle proximity
     std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
     std::atomic<bool> log_coulomb_details{true};
     std::atomic<bool> log_energy_details{true};

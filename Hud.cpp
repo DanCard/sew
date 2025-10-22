@@ -83,6 +83,10 @@ void updateUI(SimulationContext *ctx)
 
     std::ostringstream dt_stream;
     dt_stream << "Time Step: " << std::scientific << std::setprecision(2) << ctx->time_step_duration.load() << " s";
+    if (ctx->is_proximity_slowed.load())
+    {
+        dt_stream << " [PROXIMITY SLOWDOWN]";
+    }
     ctx->dt_actor->SetInput(dt_stream.str().c_str());
 
     long steps = ctx->time_steps_this_frame.exchange(0);
@@ -107,7 +111,7 @@ void updateUI(SimulationContext *ctx)
     std::string dyn_log_status = ctx->dynamic_logging_enabled ? "ON" : "OFF";
     std::string vec_detail_status = ctx->log_vector_details_to_console ? "ON" : "OFF";
     std::string controls_text =
-        "Controls: P, G, Z, O(orbit), L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), Up/Down(dt), '['/']'(LogInt)\n"
+        "Controls: P, G, Z, S(separate), O(orbit), L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), Up/Down(dt), '['/']'(LogInt)\n"
         "\n"
         "Force Arrows: Total (white), Electric (green), Dipole+Moving-charge (yellow), Dipole-only (orange), Lorentz (purple)\n"
         "              Electron-force (red), Proton-force (blue)";

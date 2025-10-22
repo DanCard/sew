@@ -242,7 +242,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         if (i % 4 == 0)
         {
             if (i != 0)
-                append_lines("\n");
+            {
+                file_line << "\n";
+                cout << "\n"; // We do it this way, because we don't want extra new line in per particle file.
+            }
         }
 
         std::ostringstream header;
@@ -368,13 +371,13 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
                 nearest_idx = j;
             }
         }
-        double nearest_dist = std::sqrt(min_dist_sq);
-        const auto &nearest_p = ctx.particles[nearest_idx];
-        file_line << " Near " << std::setprecision(1) << nearest_dist << " to " << nearest_p.type_str + std::to_string(nearest_idx);
+        std::ostringstream near_info;
+        near_info << " Near " << std::setprecision(2) << std::setw(7)
+                  << std::sqrt(min_dist_sq) << " to " << ctx.particles[nearest_idx].type_str + std::to_string(nearest_idx);
+        append_lines(near_info.str());
 
-        auto angle = dot(p.pos, p.vel);
         std::ostringstream angle_value;
-        angle_value << " ∠" << std::setprecision(1) << std::setw(8) << angle;
+        angle_value << " ∠" << std::setprecision(1) << std::setw(8) << dot(p.pos, p.vel);
         append_lines(angle_value.str());
         std::ostringstream log_count;
         log_count << " n" << std::setw(4) << n_logs << "\n";
@@ -858,6 +861,85 @@ void physics_calc_thread(SimulationContext *ctx)
 
         // Used when we want extra logging if particles are close
         ctx->min_particle_dist_sq = min_dist_sq_this_step;
+
+        // Dynamically adjust timestep based on particle proximity
+        // Slow down when particles are very close for better accuracy
+        double baseline_dt = ctx->baseline_time_step.load();
+        constexpr double PROXIMITY_SLOWDOWN_FACTOR = 0.01; // Slow down to 1% of DEFAULT_TIME_STEP when very close
+        double slow_dt = DEFAULT_TIME_STEP * PROXIMITY_SLOWDOWN_FACTOR;
+
+        double new_dt;
+        bool is_proximity_slowed = false;
+
+        // Skip proximity slowdown if user's baseline is already slower than our target
+        if (baseline_dt <= slow_dt)
+        {
+            // User has manually set a very slow timestep - respect it
+            new_dt = baseline_dt;
+            is_proximity_slowed = false;
+        }
+        else if (min_dist_sq_this_step <= EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ)
+        {
+            // Very close - use slow timestep (1% of DEFAULT_TIME_STEP)
+            new_dt = slow_dt;
+            is_proximity_slowed = true;
+        }
+        else if (min_dist_sq_this_step >= NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ)
+        {
+            // Far apart - revert to user's baseline timestep
+            new_dt = baseline_dt;
+        }
+        else
+        {
+            // Interpolate logarithmically between slow and baseline timestep
+            double log_min_dist = std::log(EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
+            double log_max_dist = std::log(NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ);
+            double clamped_dist_sq = std::max(min_dist_sq_this_step, EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
+            double log_curr_dist = std::log(clamped_dist_sq);
+            double alpha = (log_curr_dist - log_min_dist) / (log_max_dist - log_min_dist);
+            double log_slow_dt = std::log(slow_dt);
+            double log_baseline_dt = std::log(baseline_dt);
+            double log_new_dt = log_slow_dt + alpha * (log_baseline_dt - log_slow_dt);
+            new_dt = std::exp(log_new_dt);
+            is_proximity_slowed = true; // Also considered slowed during interpolation
+        }
+        ctx->time_step_duration.store(new_dt);
+        ctx->is_proximity_slowed.store(is_proximity_slowed);
+
+        // Log proximity slowdown/speedup transitions (throttled to max once per 5 seconds)
+        static bool prev_proximity_slowed = false;
+        static auto last_proximity_log_time = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+        auto now = std::chrono::steady_clock::now();
+
+        if (is_proximity_slowed && !prev_proximity_slowed)
+        {
+            // Transition to slowed state
+            if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5)
+            {
+                double min_dist = std::sqrt(min_dist_sq_this_step);
+                std::cout << "⚠ PROXIMITY SLOWDOWN: particles within "
+                          << std::scientific << std::setprecision(2) << min_dist << " m ("
+                          << std::fixed << std::setprecision(1) << (min_dist * 1e15) << " fm)"
+                          << " → dt reduced to " << std::scientific << new_dt << " s\n"
+                          << std::flush;
+                last_proximity_log_time = now;
+            }
+        }
+        else if (!is_proximity_slowed && prev_proximity_slowed)
+        {
+            // Transition to normal speed
+            if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5)
+            {
+                double min_dist = std::sqrt(min_dist_sq_this_step);
+                std::cout << "✓ PROXIMITY SPEEDUP: particles separated to "
+                          << std::scientific << std::setprecision(2) << min_dist << " m ("
+                          << std::fixed << std::setprecision(1) << (min_dist * 1e15) << " fm)"
+                          << " → dt restored to " << std::scientific << new_dt << " s\n"
+                          << std::flush;
+                last_proximity_log_time = now;
+            }
+        }
+        prev_proximity_slowed = is_proximity_slowed;
 
         for (size_t particle_idx = 0; particle_idx < ctx->particles.size(); ++particle_idx)
         {
