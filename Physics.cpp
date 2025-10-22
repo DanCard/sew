@@ -1037,7 +1037,7 @@ void physics_calc_thread(SimulationContext *ctx)
                           << " particles within "
                           << std::scientific << std::setprecision(2) << min_dist << " m ("
                           << std::fixed << std::setprecision(1) << (min_dist * 1e15) << " fm)"
-                          << " → dt reduced to " << std::scientific << new_dt << " s  "
+                          << " → dt reduced to " << std::scientific << new_dt << " s\n"
                           << std::flush;
                 last_proximity_log_time = now;
             }
@@ -1053,7 +1053,7 @@ void physics_calc_thread(SimulationContext *ctx)
                           << " particles separated to "
                           << std::scientific << std::setprecision(2) << min_dist << " m ("
                           << std::fixed << std::setprecision(1) << (min_dist * 1e15) << " fm)"
-                          << " → dt restored to " << std::scientific << new_dt << " s  "
+                          << " → dt restored to " << std::scientific << new_dt << " s\n"
                           << std::flush;
                 last_proximity_log_time = now;
             }

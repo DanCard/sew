@@ -55,11 +55,11 @@
 namespace
 {
     constexpr double VISUAL_SCALE_FACTOR = 1e12;
-    constexpr double FORCE_ARROW_VISUAL_SCALE = 0.625;    // Quarter of original 2.5
+    constexpr double FORCE_ARROW_VISUAL_SCALE = 0.3125;   // Half of 0.625 (was quarter of original 2.5)
     constexpr double FORCE_ARROW_MIN_VISIBLE_FORCE = 1e-8;
-    constexpr double FORCE_ARROW_MIN_LENGTH = 0.00025;    // Quarter of original 0.001
-    constexpr double FORCE_ARROW_MAX_LENGTH = 0.3125;     // Quarter of original 1.25
-    constexpr double FORCE_ARROW_THICKNESS = 0.00225;     // Quarter of original 0.009
+    constexpr double FORCE_ARROW_MIN_LENGTH = 0.000125;   // Half of 0.00025
+    constexpr double FORCE_ARROW_MAX_LENGTH = 0.15625;    // Half of 0.3125
+    constexpr double FORCE_ARROW_THICKNESS = 0.0045;      // Double of 0.00225
     constexpr double FORCE_ARROW_BASE_OFFSET = 0.004;
     constexpr double MAG_FIELD_BASE_SCALE = 0.025;       // Half of 0.05
     constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-6;

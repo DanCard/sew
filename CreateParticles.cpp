@@ -145,7 +145,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
     }
     else
     {
-        spawn_radius *= 1.25;
+        spawn_radius *= 1.5;
     }
     std::vector<Vec3> proton_positions;
     if (type == PROTON)
@@ -163,6 +163,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.index = i + index;
         p.type = type;
         p.type_str = (type == ELECTRON) ? "E" : "P";
+        p.short_name = p.type_str + std::to_string(p.index);
         p.mass = (type == ELECTRON) ? M_ELECTRON : M_PROTON;
         p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
         p.frequency = (type == ELECTRON) ? F_ELECTRON : F_PROTON;
@@ -183,7 +184,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
             p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
         }
         // }
-        std::cout << "  i " << i << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
+        std::cout << "  i " << i << p.short_name << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
         constexpr double ACTOR_RADIUS = 0.0095;
         double actor_radius = ACTOR_RADIUS;
