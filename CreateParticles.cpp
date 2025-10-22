@@ -134,7 +134,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
     double random_pair_offset = 0.0;
     double spawn_radius = PARTICLE_BASE_RADIUS * std::cbrt(count);
     // Theory doesn't work with measured nucleus.  Multiply by xx to make theory work.
-    spawn_radius = PROTON_NUCLEAR_RADIUS_R0 * std::cbrt(count) * 100;
+    spawn_radius = PROTON_NUCLEAR_RADIUS_R0 * std::cbrt(count) * 50; // 50 = cheat to get things to work.
     if (type == PROTON)
     {
         std::ostringstream log;

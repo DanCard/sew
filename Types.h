@@ -32,6 +32,7 @@ struct Particle
     int index;
     ParticleType type;
     std::string type_str;
+    std::string short_name; // Example: E5
     Vec3 pos{0, 0, 0};
     Vec3 vel{0, 0, 0};
     Vec3 total_force{0, 0, 0};
@@ -114,6 +115,8 @@ struct SimulationContext
     std::atomic<bool> dynamic_logging_enabled{false};
     // Used when we want extra logging if particles are close
     std::atomic<double> min_particle_dist_sq{0.0};
+    std::atomic<size_t> closest_particle_idx1{0}; // When particles are close we lower delta time to lower simulation error
+    std::atomic<size_t> closest_particle_idx2{0}; // Simulation error occurs because of huge forces and particles moving fast.
     std::atomic<bool> is_proximity_slowed{false}; // True when timestep is reduced due to particle proximity
     std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
     std::atomic<bool> log_coulomb_details{true};

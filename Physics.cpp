@@ -172,6 +172,7 @@ namespace
         stream.flush();
     }
 
+#if used
     void triggerDebuggerBreak()
     {
 #if defined(_MSC_VER)
@@ -182,6 +183,7 @@ namespace
         std::raise(SIGABRT);
 #endif
     }
+#endif
 
     void logEnergyClamp(SimulationContext &ctx,
                         const Particle &p,
@@ -210,14 +212,245 @@ namespace
         writePhysicsDetailedLog(oss.str());
     }
 
+    // ============================================================================
+    // Logging Helper Functions (refactored from logParticleState)
+    // ============================================================================
+
+    static std::ostringstream cons_line_g;
+    static std::ostringstream file_line_g; // _g = global
+
+    void appendLines(std::string append_text)
+    {
+        cons_line_g << append_text;
+        file_line_g << append_text;
+    }
+
+    void logParticleHeader(const Particle &p, size_t idx)
+    {
+        // Add newline every 4 particles for readability
+        if (idx % 4 == 0 && idx != 0)
+        {
+            file_line_g << "\n";
+            std::cout << "\n";
+        }
+
+        float charge_percent = (p.charge / E_CHARGE) * 100.0f;
+        std::ostringstream header;
+        header << p.short_name << std::fixed << std::setw(4) << std::setprecision(0)
+               << charge_percent << "%";
+
+        appendLines(header.str());
+    }
+
+    void logParticleForces(const Particle &p, const SimulationContext &ctx, bool show_vec_details)
+    {
+        auto append_force_entry = [&](const std::string &label, const Vec3 &vec) -> double
+        {
+            double mag_vec = magnitude(vec);
+            std::string mag_str = format_exp(mag_vec);
+            file_line_g << " " << label << " " << mag_str << " ⮕" << enable_compact_vec_format << vec;
+            cons_line_g << " " << label << " " << mag_str;
+            if (show_vec_details)
+            {
+                cons_line_g << " ⮕" << enable_compact_vec_format << vec;
+            }
+            return mag_vec;
+        };
+
+        // Log total force and its angle
+        double total_force_mag = append_force_entry("tot", p.total_force);
+
+        if (total_force_mag > 1e-24)
+        {
+            constexpr double RAD_TO_DEG = 180.0 / PI;
+            double xy_plane_mag = std::hypot(p.total_force[0], p.total_force[1]);
+            double azimuth_deg = std::atan2(p.total_force[1], p.total_force[0]) * RAD_TO_DEG;
+            double elevation_deg = std::atan2(p.total_force[2], xy_plane_mag) * RAD_TO_DEG;
+
+            std::ostringstream angles;
+            angles << std::fixed << std::setprecision(0)
+                   << " ang " << std::setw(4) << azimuth_deg << "/" << std::setw(4) << elevation_deg
+                   << std::scientific << std::setprecision(2);
+            file_line_g << angles.str();
+            if (show_vec_details)
+                cons_line_g << angles.str();
+        }
+        else
+        {
+            file_line_g << " ang  ---/ ---";
+            if (show_vec_details)
+                cons_line_g << " ang  ---/ ---";
+        }
+
+        // Log Coulomb force details
+        if (ctx.log_coulomb_details.load())
+        {
+            append_force_entry("elF", p.electric_force_log);
+        }
+
+        // Log magnetic force details
+        if (ctx.log_magnet_details.load())
+        {
+            append_force_entry("dipo", p.dipole_dipole_force_log);
+            // Log dimo and move to file only (not console)
+            std::string dimo_mag_str = format_exp(magnitude(p.dipole_with_moving_charge_forces_log));
+            file_line_g << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << p.dipole_with_moving_charge_forces_log;
+            std::string move_mag_str = format_exp(magnitude(p.lorentz_force_log));
+            file_line_g << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << p.lorentz_force_log;
+        }
+    }
+
+    void logParticleKinematics(const Particle &p)
+    {
+        double vel_mag = magnitude(p.vel);
+        double pos_mag = magnitude(p.pos);
+
+        std::ostringstream pos_vel_stream;
+        pos_vel_stream << std::scientific
+                       << "  r " << std::setprecision(2) << pos_mag
+                       << "  Vel " << std::setprecision(2) << format_exp(vel_mag);
+
+        appendLines(pos_vel_stream.str());
+    }
+
+    void logParticleEnergy(Particle &p, size_t idx, const SimulationContext &ctx,
+                           double &total_ke, double &total_pe, double &total_energy,
+                           double &curr_highest_energy, size_t &curr_highest_energy_idx)
+    {
+        if (!ctx.log_energy_details.load())
+            return;
+
+        double vel_mag = magnitude(p.vel);
+        double pos_mag = magnitude(p.pos);
+        double mvr = p.mass * vel_mag * pos_mag;
+        float planck = static_cast<float>((mvr / PLANK) * 100.0);
+
+        if (planck > 100)
+        {
+            p.vel = p.vel * 0.9;
+            p.clamped = true;
+        }
+
+        double pe = 0.0;
+        double ke = 0.5 * p.mass * magnitude_sq(p.vel);
+        total_ke += ke;
+
+        double dist_from_center = magnitude(p.pos);
+        if (p.type == ELECTRON && dist_from_center > R0_POTENTIAL_WELL)
+        {
+            // Use average charge, otherwise total energy fluctuation makes it difficult to
+            // validate theory that total energy rises due to digital simulation error.
+            pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) *
+                 (1 / R0_POTENTIAL_WELL - 1 / dist_from_center);
+            total_pe += pe;
+        }
+
+        double energy = pe + ke;
+        total_energy += energy;
+
+        if (energy > curr_highest_energy && p.type == ELECTRON)
+        {
+            curr_highest_energy = energy;
+            curr_highest_energy_idx = idx;
+        }
+
+        std::ostringstream e_os;
+        e_os << std::setprecision(2) << std::scientific
+             << "  ke " << ke
+             << "  pe " << pe
+             << "  e " << energy << (p.clamped ? " >" : "  ")
+             << "  ℏ " << std::fixed << std::setw(3) << std::setprecision(0) << planck
+             << std::scientific << std::setprecision(2);
+
+        file_line_g << e_os.str();
+        cons_line_g << e_os.str();
+        p.clamped = false;
+    }
+
+    void logParticleProximity(const Particle &p, size_t idx, const SimulationContext &ctx,
+                              size_t prev_highest_energy_idx, int n_logs)
+    {
+        // Find nearest particle
+        size_t nearest_idx = 0;
+        double min_dist_sq = std::numeric_limits<double>::max();
+        for (size_t j = 0; j < ctx.particles.size(); ++j)
+        {
+            if (idx == j)
+                continue;
+            double dist_sq = magnitude_sq(p.pos - ctx.particles[j].pos);
+            if (dist_sq < min_dist_sq)
+            {
+                min_dist_sq = dist_sq;
+                nearest_idx = j;
+            }
+        }
+
+        // Energy highlight marker
+        std::ostringstream highlight;
+        highlight << (idx == prev_highest_energy_idx ? "⚡" : "  ");
+        appendLines(highlight.str());
+
+        // Nearest neighbor info
+        std::ostringstream near_info;
+        near_info << " Near " << std::setprecision(2) << std::setw(7)
+                  << std::sqrt(min_dist_sq) << " to "
+                  << ctx.particles[nearest_idx].type_str + std::to_string(nearest_idx);
+        appendLines(near_info.str());
+
+        // Angle between position and velocity
+        std::ostringstream angle_value;
+        angle_value << " ∠" << std::setprecision(1) << std::setw(8) << dot(p.pos, p.vel);
+        appendLines(angle_value.str());
+
+        // Log count
+        std::ostringstream log_count;
+        log_count << " n" << std::setw(4) << n_logs << "\n";
+        appendLines(log_count.str());
+    }
+
+    void logSimulationSummary(const SimulationContext &ctx, int current_log_interval_ms,
+                              double total_ke, double total_pe, double total_energy, int n_logs)
+    {
+        static int prev_detailed_logs = 0;
+        static long prev_logged_step_count = 0;
+
+        const auto now = std::chrono::steady_clock::now();
+        double elapsed_seconds = std::chrono::duration<double>(now - ctx.start_time).count();
+        long total_steps = ctx.n_time_steps.load();
+        long delta_steps = total_steps - prev_logged_step_count;
+        prev_logged_step_count = total_steps;
+
+        std::ostringstream summary;
+        summary << "   ke " << std::setprecision(1) << std::scientific << total_ke
+                << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
+        summary << "   sim time: " << ctx.simulation_time
+                << std::scientific << std::setprecision(2)
+                << "  dt " << ctx.time_step_duration.load()
+                << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
+                << "   n" << std::setw(5) << n_logs
+                << "  stepsΔ " << (delta_steps / 1024) << "k "
+                << "  detailed logs " << (ctx.num_detailed_file_logs - prev_detailed_logs);
+
+        if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
+        {
+            summary << " interval " << current_log_interval_ms << " ms";
+        }
+
+        prev_detailed_logs = ctx.num_detailed_file_logs;
+        summary << "\n";
+
+        std::string summary_text = summary.str();
+        writeAllParticleLog(summary_text);
+        std::cout << summary_text << std::flush;
+    }
+
 } // namespace
 
 // Invoked from RenderLoop.cpp every 10? seconds.
 void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 {
-    static int n_logs = 0;
-    n_logs += 1;
-
+    static int n_logs = 0; // Used as an identifier to match logs from different destinations.
+    n_logs += 1;           // 3 destinations: console, general particle log, particle specific log.
     double curr_highest_energy = 0.0;
     size_t curr_highest_energy_idx = 0;
     static size_t prev_highest_energy_idx = 0;
@@ -228,201 +461,77 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
     bool show_vec_details = ctx.log_vector_details_to_console.load();
 
+    // Check if we should only log the closest pair
+    // When in slow mode (timestep reduced due to proximity), only log the closest pair
+    // However, do a full log at least every 10 seconds to maintain context
+    static auto last_full_log_time = std::chrono::steady_clock::now();
+    auto now = std::chrono::steady_clock::now();
+    auto seconds_since_full_log = std::chrono::duration_cast<std::chrono::seconds>(now - last_full_log_time).count();
+
+    bool log_only_closest_pair = false;
+    size_t closest_idx1 = 0;
+    size_t closest_idx2 = 0;
+
+    if (ctx.dynamic_logging_enabled && ctx.is_proximity_slowed.load() && seconds_since_full_log < DEFAULT_LOG_INTERVAL_S)
+    {
+        log_only_closest_pair = true;
+        closest_idx1 = ctx.closest_particle_idx1.load();
+        closest_idx2 = ctx.closest_particle_idx2.load();
+    }
+    else
+    {
+        // Either not in slow mode, or it's been 10+ seconds since last full log
+        last_full_log_time = now;
+    }
+
+    // Log each particle's state
     for (size_t i = 0; i < ctx.particles.size(); ++i)
     {
-        std::ostringstream file_line;
-        std::ostringstream cons_line;
+        // Skip this particle if we're only logging the closest pair and this particle isn't one of them
+        if (log_only_closest_pair && i != closest_idx1 && i != closest_idx2)
+        {
+            continue;
+        }
+
         auto &p = ctx.particles[i];
-        float charge_percent = (p.charge / E_CHARGE) * 100.0f;
-        auto append_lines = [&](std::string append_text)
-        {
-            file_line << append_text;
-            cons_line << append_text;
-        };
-        if (i % 4 == 0)
-        {
-            if (i != 0)
-            {
-                file_line << "\n";
-                cout << "\n"; // We do it this way, because we don't want extra new line in per particle file.
-            }
-        }
 
-        std::ostringstream header;
-        header << p.type_str << i << std::fixed
-               << std::setw(4) << std::setprecision(0) << charge_percent << "%"
-               << std::setprecision(2) << std::scientific;
-        append_lines(header.str());
+        logParticleHeader(p, i);                     // Log particle header (type, index, charge)
+        logParticleForces(p, ctx, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
 
-        auto append_force_entry = [&](const std::string &label, const Vec3 &vec)
-        {
-            double mag_vec = magnitude(vec);
-            std::string mag_str = format_exp(magnitude(vec));
-            file_line << " " << label << " " << mag_str << " ⮕" << enable_compact_vec_format << vec;
-            cons_line << " " << label << " " << mag_str;
-            if (show_vec_details)
-            {
-                cons_line << " ⮕" << enable_compact_vec_format << vec;
-            }
-            return mag_vec;
-        };
+        logParticleKinematics(p); // Log kinematics (position, velocity)
 
-        double total_force_mag = append_force_entry("tot", p.total_force);
+        // Log energy details (KE, PE, total E)
+        logParticleEnergy(p, i, ctx, total_ke, total_pe, total_energy,
+                          curr_highest_energy, curr_highest_energy_idx);
 
-        // log the angle of a force.
-        if (total_force_mag > 1e-24)
-        {
-            constexpr double RAD_TO_DEG = 180.0 / PI;
-            double xy_plane_mag = std::hypot(p.total_force[0], p.total_force[1]);
-            double azimuth_deg = std::atan2(p.total_force[1], p.total_force[0]) * RAD_TO_DEG;
-            double elevation_deg = std::atan2(p.total_force[2], xy_plane_mag) * RAD_TO_DEG;
-            std::ostringstream angles;
-            angles << std::fixed << std::setprecision(0)
-                   << " ang " << std::setw(4) << azimuth_deg << "/" << std::setw(4) << elevation_deg
-                   << std::scientific << std::setprecision(2);
-            file_line << angles.str();
-            if (show_vec_details)
-                cons_line << angles.str();
-        }
-        else
-        {
-            file_line << " ang  ---/ ---";
-            if (show_vec_details)
-                cons_line << " ang  ---/ ---";
-        }
+        // Log proximity and metadata (nearest neighbor, highlight, angle)
+        logParticleProximity(p, i, ctx, prev_highest_energy_idx, n_logs);
 
-        if (ctx.log_coulomb_details.load())
-        {
-            append_force_entry("elF", p.electric_force_log);
-        }
-
-        if (ctx.log_magnet_details.load())
-        {
-            append_force_entry("dipo", p.dipole_dipole_force_log);
-            // Log dimo and move to file only (not console)
-            std::string dimo_mag_str = format_exp(magnitude(p.dipole_with_moving_charge_forces_log));
-            file_line << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << p.dipole_with_moving_charge_forces_log;
-            std::string move_mag_str = format_exp(magnitude(p.lorentz_force_log));
-            file_line << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << p.lorentz_force_log;
-        }
-
-        double vel_mag = magnitude(p.vel);
-        double pos_mag = magnitude(p.pos);
-        std::ostringstream pos_vel_stream;
-        pos_vel_stream << std::scientific
-                       << "  r " << std::setprecision(2) << pos_mag
-                       << "  Vel " << std::setprecision(2) << format_exp(vel_mag);
-        append_lines(pos_vel_stream.str());
-
-        if (ctx.log_energy_details.load())
-        {
-            double mvr = p.mass * vel_mag * pos_mag;
-            float planck = static_cast<float>((mvr / PLANK) * 100.0);
-            if (planck > 100)
-            {
-                p.vel = p.vel * 0.9;
-                p.clamped = true;
-            }
-            double pe = 0.0;
-            double ke = 0.5 * p.mass * magnitude_sq(p.vel);
-            total_ke += ke;
-            double dist_from_center = magnitude(p.pos);
-            if (p.type == ELECTRON && dist_from_center > R0_POTENTIAL_WELL)
-            {
-                // Use average charge, otherwise total energy fluctuation makes it difficult to
-                // validate theory that total energy rises due to digital simulation error.
-                pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) *
-                     (1 / R0_POTENTIAL_WELL - 1 / dist_from_center);
-                total_pe += pe;
-            }
-            double energy = pe + ke;
-            total_energy += energy;
-            if (energy > curr_highest_energy && p.type == ELECTRON)
-            {
-                curr_highest_energy = energy;
-                curr_highest_energy_idx = i;
-            }
-
-            std::ostringstream e_os;
-            e_os << std::setprecision(2) << std::scientific
-                 << "  ke " << ke
-                 << "  pe " << pe
-                 << "  e " << energy << (p.clamped ? " >" : "  ")
-                 << "  ℏ " << std::fixed << std::setw(3) << std::setprecision(0) << planck
-                 << std::scientific << std::setprecision(2);
-            append_lines(e_os.str());
-            p.clamped = false;
-        }
-
-        std::ostringstream highlight;
-        highlight << (i == prev_highest_energy_idx ? "⚡" : "  ");
-        append_lines(highlight.str());
-
-        size_t nearest_idx = 0;
-        double min_dist_sq = std::numeric_limits<double>::max();
-        for (size_t j = 0; j < ctx.particles.size(); ++j)
-        {
-            if (i == j)
-                continue;
-            double dist_sq = magnitude_sq(p.pos - ctx.particles[j].pos);
-            if (dist_sq < min_dist_sq)
-            {
-                min_dist_sq = dist_sq;
-                nearest_idx = j;
-            }
-        }
-        std::ostringstream near_info;
-        near_info << " Near " << std::setprecision(2) << std::setw(7)
-                  << std::sqrt(min_dist_sq) << " to " << ctx.particles[nearest_idx].type_str + std::to_string(nearest_idx);
-        append_lines(near_info.str());
-
-        std::ostringstream angle_value;
-        angle_value << " ∠" << std::setprecision(1) << std::setw(8) << dot(p.pos, p.vel);
-        append_lines(angle_value.str());
-        std::ostringstream log_count;
-        log_count << " n" << std::setw(4) << n_logs << "\n";
-        append_lines(log_count.str());
-        std::string cons_line_str = cons_line.str();
-        std::string file_line_str = file_line.str();
+        // Write logs
+        std::string cons_line_str = cons_line_g.str();
+        std::string file_line_str = file_line_g.str();
         writePerParticleLog(cons_line_str, p);
         writeAllParticleLog(file_line_str);
-        std::cout << cons_line.str() << std::flush;
+        std::cout << cons_line_str << std::flush;
 
+        // Reset per-logging-interval counters
         p.n_clamped = 0;
         p.max_energy = -100;
         p.min_energy = 100;
         p.prev_dipole_forces_for_log = p.dipole_with_moving_charge_forces_log;
+        // Reset line text buffer.
+        cons_line_g.clear();
+        cons_line_g.str("");
+        file_line_g.clear();
+        file_line_g.str("");
     }
+
     prev_highest_energy_idx = curr_highest_energy_idx;
 
-    static int prev_detailed_logs = 0;
-    static long prev_logged_step_count = 0;
-    const auto now = std::chrono::steady_clock::now();
-    double elapsed_seconds = std::chrono::duration<double>(now - ctx.start_time).count();
-    long total_steps = ctx.n_time_steps.load();
-    long delta_steps = total_steps - prev_logged_step_count;
-    prev_logged_step_count = total_steps;
-
-    std::ostringstream summary;
-    summary << "   ke " << std::setprecision(1) << std::scientific << total_ke
-            << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
-    summary << "   sim time: " << ctx.simulation_time
-            << std::scientific << std::setprecision(2)
-            << "  dt " << ctx.time_step_duration.load()
-            << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
-            << "   n" << std::setw(5) << n_logs
-            << "  stepsΔ " << (delta_steps / 1024) << "k "
-            << "  detailed logs " << (ctx.num_detailed_file_logs - prev_detailed_logs);
-    if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
+    if (!log_only_closest_pair)
     {
-        summary << "interval " << current_log_interval_ms << " ms";
+        logSimulationSummary(ctx, current_log_interval_ms, total_ke, total_pe, total_energy, n_logs);
     }
-    prev_detailed_logs = ctx.num_detailed_file_logs;
-    summary << "\n";
-
-    std::string summary_text = summary.str();
-    writeAllParticleLog(summary_text);
-    std::cout << summary_text << std::flush;
 }
 
 namespace
@@ -478,7 +587,7 @@ namespace
               - In calcEnergyForParticle: apply Lorentz force F = q(v × B_total)
     */
 
-    double calcPairForces(Particle &p1, Particle &p2, SimulationContext &ctx)
+    double calcPairForces(Particle &p1, Particle &p2)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
         double dist_mag_sq = magnitude_sq(dist_vec);
@@ -486,7 +595,7 @@ namespace
         /*
             ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
         */
-        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-26;
+        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-28;
         double dist_mag_squared_safe = dist_mag_sq + FORCE_SOFTENING_FACTOR_SQ;
         double distance_mag = std::sqrt(dist_mag_squared_safe);
         Vec3 unit_dist_vec = dist_vec / distance_mag;
@@ -844,6 +953,8 @@ void physics_calc_thread(SimulationContext *ctx)
         }
 
         double min_dist_sq_this_step = std::numeric_limits<double>::max();
+        size_t closest_idx1 = 0;
+        size_t closest_idx2 = 0;
 
         for (size_t i = 0; i < ctx->particles.size(); ++i)
         {
@@ -851,16 +962,20 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
-                double dist_mag_sq = calcPairForces(p1, p2, *ctx);
+                double dist_mag_sq = calcPairForces(p1, p2);
                 if (dist_mag_sq < min_dist_sq_this_step)
                 {
                     min_dist_sq_this_step = dist_mag_sq;
+                    closest_idx1 = i;
+                    closest_idx2 = j;
                 }
             }
         }
 
         // Used when we want extra logging if particles are close
         ctx->min_particle_dist_sq = min_dist_sq_this_step;
+        ctx->closest_particle_idx1 = closest_idx1;
+        ctx->closest_particle_idx2 = closest_idx2;
 
         // Dynamically adjust timestep based on particle proximity
         // Slow down when particles are very close for better accuracy
@@ -917,10 +1032,12 @@ void physics_calc_thread(SimulationContext *ctx)
             if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5)
             {
                 double min_dist = std::sqrt(min_dist_sq_this_step);
-                std::cout << "⚠ PROXIMITY SLOWDOWN: particles within "
+                std::cout << "⚠ PROXIMITY SLOWDOWN: "
+                          << ctx->particles[closest_idx1].short_name << "↔" << ctx->particles[closest_idx2].short_name
+                          << " particles within "
                           << std::scientific << std::setprecision(2) << min_dist << " m ("
                           << std::fixed << std::setprecision(1) << (min_dist * 1e15) << " fm)"
-                          << " → dt reduced to " << std::scientific << new_dt << " s\n"
+                          << " → dt reduced to " << std::scientific << new_dt << " s  "
                           << std::flush;
                 last_proximity_log_time = now;
             }
@@ -931,10 +1048,12 @@ void physics_calc_thread(SimulationContext *ctx)
             if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5)
             {
                 double min_dist = std::sqrt(min_dist_sq_this_step);
-                std::cout << "✓ PROXIMITY SPEEDUP: particles separated to "
+                std::cout << "✓ PROXIMITY SPEEDUP: "
+                          << ctx->particles[closest_idx1].short_name << "↔" << ctx->particles[closest_idx2].short_name
+                          << " particles separated to "
                           << std::scientific << std::setprecision(2) << min_dist << " m ("
                           << std::fixed << std::setprecision(1) << (min_dist * 1e15) << " fm)"
-                          << " → dt restored to " << std::scientific << new_dt << " s\n"
+                          << " → dt restored to " << std::scientific << new_dt << " s  "
                           << std::flush;
                 last_proximity_log_time = now;
             }

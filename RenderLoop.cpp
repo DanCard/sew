@@ -19,7 +19,7 @@ void handlePeriodicLogging(SimulationContext *ctx)
     static auto last_periodic_log_time = std::chrono::steady_clock::now() - std::chrono::seconds(100);
 
     auto now = std::chrono::steady_clock::now();
-    constexpr double FAST_INTERVAL_RATIO = 0.1; // 1 second when close (1000ms = 10000ms * 0.1)
+    constexpr double FAST_INTERVAL_RATIO = 0.05; // 500ms when close (500ms = 10000ms * 0.05)
     constexpr double MIN_LOG_INTERVAL_MS = 200.0;
 
     double base_log_interval_ms = ctx->base_log_interval_ms.load();
@@ -41,6 +41,7 @@ void handlePeriodicLogging(SimulationContext *ctx)
         double min_dist_sq = ctx->min_particle_dist_sq.load();
         if (min_dist_sq <= EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ)
         {
+            // Extra / fast logging when we are close.
             current_log_interval_ms = fast_log_interval_ms;
         }
         else if (min_dist_sq >= NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ)
