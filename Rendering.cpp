@@ -55,18 +55,49 @@
 namespace
 {
     constexpr double VISUAL_SCALE_FACTOR = 1e12;
-    constexpr double FORCE_ARROW_VISUAL_SCALE = 5.0;
+    constexpr double FORCE_ARROW_VISUAL_SCALE = 2.5;
     constexpr double FORCE_ARROW_MIN_VISIBLE_FORCE = 1e-8;
-    constexpr double FORCE_ARROW_MIN_LENGTH = 0.002;
-    constexpr double FORCE_ARROW_MAX_LENGTH = 2.5;
-    constexpr double FORCE_ARROW_THICKNESS = 0.018;
-    constexpr double FORCE_ARROW_BASE_OFFSET = 0.008;
+    constexpr double FORCE_ARROW_MIN_LENGTH = 0.001;
+    constexpr double FORCE_ARROW_MAX_LENGTH = 1.25;
+    constexpr double FORCE_ARROW_THICKNESS = 0.009;
+    constexpr double FORCE_ARROW_BASE_OFFSET = 0.004;
     constexpr double MAG_FIELD_BASE_SCALE = 0.05;
     constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-6;
     constexpr double MAG_FIELD_MIN_SCALE_FACTOR = 0.45;
     constexpr double MAG_FIELD_MAX_SCALE_FACTOR = 0.95;
     constexpr double MAG_FIELD_MIN_OPACITY = 0.55;
     constexpr double MAG_FIELD_MAX_OPACITY = 0.95;
+
+    // Distance-based visual scaling thresholds (in meters, before VISUAL_SCALE_FACTOR)
+    constexpr double NEAR_NUCLEUS_DISTANCE = 2.5e-13; // Close to nucleus
+    constexpr double FAR_NUCLEUS_DISTANCE = 2.5e-12;  // Far from nucleus
+    constexpr double NEAR_SCALE_FACTOR = 0.5;         // Scale visuals to half size when near
+    constexpr double FAR_SCALE_FACTOR = 2.0;          // Scale visuals to double size when far
+
+    // Calculate distance-based scale factor for visual elements
+    // Returns a scale multiplier based on particle distance from origin (nucleus)
+    double calculateDistanceScale(const Vec3 &position)
+    {
+        double distance = magnitude(position);
+
+        if (distance <= NEAR_NUCLEUS_DISTANCE)
+        {
+            return NEAR_SCALE_FACTOR;
+        }
+        else if (distance >= FAR_NUCLEUS_DISTANCE)
+        {
+            return FAR_SCALE_FACTOR;
+        }
+        else
+        {
+            // Smooth transition between near and far using smoothstep
+            double t = (distance - NEAR_NUCLEUS_DISTANCE) / (FAR_NUCLEUS_DISTANCE - NEAR_NUCLEUS_DISTANCE);
+            t = std::clamp(t, 0.0, 1.0);
+            // Smoothstep interpolation for smoother transition
+            double smoothT = t * t * (3.0 - 2.0 * t);
+            return NEAR_SCALE_FACTOR + smoothT * (FAR_SCALE_FACTOR - NEAR_SCALE_FACTOR);
+        }
+    }
 
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
     constexpr double MAGNET_DIR_MIN_FIELD_SQ = 1e-28;      // Ignore tiny fields to avoid noise
@@ -170,7 +201,8 @@ namespace
     void updateForceArrowActor(const Vec3 &force,
                                vtkActor *actor,
                                vtkTransform *transform,
-                               const Vec3 &scaled_pos)
+                               const Vec3 &scaled_pos,
+                               double distance_scale = 1.0)
     {
         if (!actor || !transform)
             return;
@@ -182,8 +214,8 @@ namespace
             return;
         }
 
-        double length = force_mag * FORCE_ARROW_VISUAL_SCALE;
-        length = std::clamp(length, FORCE_ARROW_MIN_LENGTH, FORCE_ARROW_MAX_LENGTH);
+        double length = force_mag * FORCE_ARROW_VISUAL_SCALE * distance_scale;
+        length = std::clamp(length, FORCE_ARROW_MIN_LENGTH * distance_scale, FORCE_ARROW_MAX_LENGTH * distance_scale);
 
         Vec3 dir = normalize(force);
         Vec3 ref_up{0.0, 0.0, 1.0};
@@ -202,15 +234,15 @@ namespace
         y_axis = y_axis / y_len;
         Vec3 z_axis = cross(dir, y_axis);
 
-        Vec3 base_pos = scaled_pos + dir * FORCE_ARROW_BASE_OFFSET;
+        Vec3 base_pos = scaled_pos + dir * FORCE_ARROW_BASE_OFFSET * distance_scale;
 
         vtkNew<vtkMatrix4x4> matrix;
         matrix->Identity();
         for (int row = 0; row < 3; ++row)
         {
             matrix->SetElement(row, 0, dir[row] * length);
-            matrix->SetElement(row, 1, y_axis[row] * FORCE_ARROW_THICKNESS);
-            matrix->SetElement(row, 2, z_axis[row] * FORCE_ARROW_THICKNESS);
+            matrix->SetElement(row, 1, y_axis[row] * FORCE_ARROW_THICKNESS * distance_scale);
+            matrix->SetElement(row, 2, z_axis[row] * FORCE_ARROW_THICKNESS * distance_scale);
             matrix->SetElement(row, 3, base_pos[row]);
         }
         transform->SetMatrix(matrix);
@@ -236,10 +268,11 @@ void updateParticleActors(SimulationContext *ctx)
         updateMagnetDirectionDuringRender(p);
 #endif
         Vec3 scaled_pos = p.pos * VISUAL_SCALE_FACTOR;
+        double distance_scale = calculateDistanceScale(p.pos);
         double charge_ratio = std::abs(p.charge) / (2.0 * E_CHARGE);
         constexpr double PARTICLE_MIN_SCALE = 0.6;
         constexpr double PARTICLE_MAX_SCALE_FACTOR = 2.4;
-        double scale = PARTICLE_MIN_SCALE + PARTICLE_MAX_SCALE_FACTOR * charge_ratio;
+        double scale = (PARTICLE_MIN_SCALE + PARTICLE_MAX_SCALE_FACTOR * charge_ratio) * distance_scale;
         constexpr double PARTICLE_MIN_OPACITY = 0.6;
         charge_ratio = std::clamp(charge_ratio, PARTICLE_MIN_OPACITY, 1.0);
         if (p.actor_transform)
@@ -299,18 +332,20 @@ void updateParticleActors(SimulationContext *ctx)
             p.actor->SetScale(scale, scale, scale);
             p.actor->GetProperty()->SetOpacity(charge_ratio);
         }
-        updateParticleTails(ctx, p, scaled_pos, static_cast<int>(i));
+        updateParticleTails(ctx, p, scaled_pos, static_cast<int>(i), distance_scale);
 
         if (show_source_force_arrows)
         {
             updateForceArrowActor(p.e_f_from_protons_for_vis,
                                   p.proton_force_actor,
                                   p.proton_force_transform,
-                                  scaled_pos);
+                                  scaled_pos,
+                                  distance_scale);
             updateForceArrowActor(p.e_f_from_elctrns_for_vis,
                                   p.electron_force_actor,
                                   p.electron_force_transform,
-                                  scaled_pos);
+                                  scaled_pos,
+                                  distance_scale);
         }
         else
         {
@@ -322,23 +357,28 @@ void updateParticleActors(SimulationContext *ctx)
         updateForceArrowActor(p.electric_force_log,
                               p.total_electric_force_actor,
                               p.total_electric_force_transform,
-                              scaled_pos);
+                              scaled_pos,
+                              distance_scale);
         updateForceArrowActor(p.total_force,
                               p.total_force_actor,
                               p.total_force_transform,
-                              scaled_pos);
+                              scaled_pos,
+                              distance_scale);
         updateForceArrowActor(p.dipole_dipole_force_log,
                               p.dipole_dipole_force_actor,
                               p.dipole_dipole_force_transform,
-                              scaled_pos);
+                              scaled_pos,
+                              distance_scale);
         updateForceArrowActor(p.lorentz_force,
                               p.moving_charge_force_actor,
                               p.moving_charge_force_transform,
-                              scaled_pos);
+                              scaled_pos,
+                              distance_scale);
         updateForceArrowActor(p.dipole_with_moving_charge_forces_log,
                               p.dipole_with_moving_charge_forces_actor,
                               p.dipole_with_moving_charge_forces_transform,
-                              scaled_pos);
+                              scaled_pos,
+                              distance_scale);
 
         if (p.magnetic_field_actor && p.magnetic_field_transform)
         {
@@ -580,14 +620,14 @@ void RestoreInitialCameraPose(vtkRenderer *renderer, const SimulationContext &ct
     renderer->ResetCameraClippingRange();
 }
 
-void StartCameraOrbit(SimulationContext& ctx)
+void StartCameraOrbit(SimulationContext &ctx)
 {
     if (!ctx.renderer)
     {
         return;
     }
 
-    vtkCamera* camera = ctx.renderer->GetActiveCamera();
+    vtkCamera *camera = ctx.renderer->GetActiveCamera();
     if (!camera)
     {
         return;
@@ -607,14 +647,14 @@ void StartCameraOrbit(SimulationContext& ctx)
     ctx.orbit_start_time = std::chrono::steady_clock::now();
 }
 
-void UpdateCameraOrbit(vtkRenderer* renderer, SimulationContext& ctx)
+void UpdateCameraOrbit(vtkRenderer *renderer, SimulationContext &ctx)
 {
     if (!ctx.camera_orbit_active)
     {
         return;
     }
 
-    vtkCamera* camera = renderer->GetActiveCamera();
+    vtkCamera *camera = renderer->GetActiveCamera();
     if (!camera)
     {
         ctx.camera_orbit_active = false;
@@ -639,7 +679,7 @@ void UpdateCameraOrbit(vtkRenderer* renderer, SimulationContext& ctx)
 
     // Calculate orbit progress (0.0 to 1.0)
     double progress = elapsed_seconds / ctx.orbit_duration_seconds;
-    double angle_radians = progress * 2.0 * PI;  // Full circle
+    double angle_radians = progress * 2.0 * PI; // Full circle
 
     // Get vector from focal point to orbit start camera position
     Vec3 to_camera = ctx.orbit_start_position - ctx.orbit_focal_point;
@@ -665,11 +705,11 @@ void UpdateCameraOrbit(vtkRenderer* renderer, SimulationContext& ctx)
     // Update camera position while keeping focal point and up vector constant
     camera->SetPosition(new_position[0], new_position[1], new_position[2]);
     camera->SetFocalPoint(ctx.orbit_focal_point[0],
-                         ctx.orbit_focal_point[1],
-                         ctx.orbit_focal_point[2]);
+                          ctx.orbit_focal_point[1],
+                          ctx.orbit_focal_point[2]);
     camera->SetViewUp(ctx.orbit_view_up[0],
-                     ctx.orbit_view_up[1],
-                     ctx.orbit_view_up[2]);
+                      ctx.orbit_view_up[1],
+                      ctx.orbit_view_up[2]);
 
     renderer->ResetCameraClippingRange();
 }

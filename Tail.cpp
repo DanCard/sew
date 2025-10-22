@@ -5,7 +5,7 @@
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 
-void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled_pos, int particle_idx)
+void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled_pos, int particle_idx, double distance_scale)
 {
     constexpr int MAX_TAIL_LENGTH = 128;
     bool should_update_tail = false;
@@ -33,7 +33,7 @@ void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled
             p.tail_actors.pop_back();
         }
         constexpr double TAIL_ACTOR_RADIUS = 0.001;
-        vtkSmartPointer<vtkActor> tail_sphere = createParticleActor(p.color, TAIL_ACTOR_RADIUS, Vec3{0.0, 1.0, 0.0});
+        vtkSmartPointer<vtkActor> tail_sphere = createParticleActor(p.color, TAIL_ACTOR_RADIUS * distance_scale, Vec3{0.0, 1.0, 0.0});
         TagParticleIndex(tail_sphere, particle_idx);
         tail_sphere->SetPosition(scaled_pos[0], scaled_pos[1], scaled_pos[2]);
         ctx->renderer->AddActor(tail_sphere);
