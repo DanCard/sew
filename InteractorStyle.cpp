@@ -32,13 +32,11 @@ namespace
             << "  Ctrl+r        : Redirect particle under cursor toward origin\n"
             << "  f             : Toggle source force arrows\n"
             << "  l             : Toggle dynamic periodic logging\n"
+            << "  x             : Toggle proximity slowdown (timestep adjustment)\n"
             << "  [             : Shorten log interval\n"
             << "  ]             : Lengthen log interval\n"
             << "  o             : Orbit camera around scene (10 second circle)\n"
-            << "  Home          : Reset camera to initial view\n"
-            << "  Ctrl+Shift+f  : Toggle force detail logging\n"
-            << "  Ctrl+Shift+c  : Toggle Coulomb detail logging\n"
-            << "  Ctrl+Shift+e  : Toggle energy detail logging\n";
+            << "  Home          : Reset camera to initial view\n";
         std::cout << out.str() << std::flush;
     }
 } // namespace
@@ -301,6 +299,13 @@ void KeyPressInteractorStyle::OnKeyPress()
         std::cout << "\n>>> CONSOLE VECTOR DETAILS " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n"
                   << std::flush;
     }
+    else if (key == "x")
+    {
+        bool enabled = !context->proximity_slowdown_enabled.load();
+        context->proximity_slowdown_enabled = enabled;
+        std::cout << "\n>>> PROXIMITY SLOWDOWN " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n"
+                  << std::flush;
+    }
     else if (key == "bracketleft")
     {
         double interval_ms = context->base_log_interval_ms.load();
@@ -325,27 +330,6 @@ void KeyPressInteractorStyle::OnKeyPress()
         context->base_log_interval_ms.store(interval_ms);
         std::cout << "\n>>> LOGGING INTERVAL INCREASED TO " << static_cast<int>(interval_ms)
                   << " ms <<<\n"
-                  << std::flush;
-    }
-    else if (key == "f" && this->Interactor->GetControlKey() && this->Interactor->GetShiftKey())
-    {
-        bool enabled = !context->log_force_details.load();
-        context->log_force_details = enabled;
-        std::cout << "\n>>> Force details logging " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n"
-                  << std::flush;
-    }
-    else if (key == "c" && this->Interactor->GetControlKey() && this->Interactor->GetShiftKey())
-    {
-        bool enabled = !context->log_coulomb_details.load();
-        context->log_coulomb_details = enabled;
-        std::cout << "\n>>> COULOMB FORCE LOGGING " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n"
-                  << std::flush;
-    }
-    else if (key == "e" && this->Interactor->GetControlKey() && this->Interactor->GetShiftKey())
-    {
-        bool enabled = !context->log_energy_details.load();
-        context->log_energy_details = enabled;
-        std::cout << "\n>>> ENERGY DETAIL LOGGING " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n"
                   << std::flush;
     }
     else if (key == "Home")

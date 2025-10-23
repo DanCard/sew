@@ -242,7 +242,7 @@ namespace
         appendLines(header.str());
     }
 
-    void logParticleForces(const Particle &p, const SimulationContext &ctx, bool show_vec_details)
+    void logForces(const Particle &p, const SimulationContext &ctx, bool show_vec_details)
     {
         auto append_force_entry = [&](const std::string &label, const Vec3 &vec) -> double
         {
@@ -283,24 +283,21 @@ namespace
         }
 
         // Log Coulomb force details
-        if (ctx.log_coulomb_details.load())
-        {
-            append_force_entry("elF", p.electric_force_log);
-        }
+        append_force_entry("elF", p.electric_force_log);
 
         // Log magnetic force details
-        if (ctx.log_magnet_details.load())
-        {
-            append_force_entry("dipo", p.dipole_dipole_force_log);
-            // Log dimo and move to file only (not console)
-            std::string dimo_mag_str = format_exp(magnitude(p.dipole_with_moving_charge_forces_log));
-            file_line_g << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << p.dipole_with_moving_charge_forces_log;
-            std::string move_mag_str = format_exp(magnitude(p.lorentz_force_log));
-            file_line_g << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << p.lorentz_force_log;
-        }
+        append_force_entry("dipo", p.dipole_dipole_force_log);
+        append_force_entry("dimo", p.dipole_with_moving_charge_forces_log);
+        append_force_entry("move", p.lorentz_force_log);
+
+        // Log dimo and move to file only (not console)
+        // std::string dimo_mag_str = format_exp(magnitude(p.dipole_with_moving_charge_forces_log));
+        // cons_line_g << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << p.dipole_with_moving_charge_forces_log;
+        // std::string move_mag_str = format_exp(magnitude(p.lorentz_force_log));
+        // cons_line_g << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << p.lorentz_force_log;
     }
 
-    void logParticleKinematics(const Particle &p)
+    void logPosAndRadius(const Particle &p)
     {
         double vel_mag = magnitude(p.vel);
         double pos_mag = magnitude(p.pos);
@@ -313,13 +310,10 @@ namespace
         appendLines(pos_vel_stream.str());
     }
 
-    void logParticleEnergy(Particle &p, size_t idx, const SimulationContext &ctx,
-                           double &total_ke, double &total_pe, double &total_energy,
-                           double &curr_highest_energy, size_t &curr_highest_energy_idx)
+    void logEnergy(Particle &p, size_t idx, const SimulationContext &ctx,
+                   double &total_ke, double &total_pe, double &total_energy,
+                   double &curr_highest_energy, size_t &curr_highest_energy_idx)
     {
-        if (!ctx.log_energy_details.load())
-            return;
-
         double vel_mag = magnitude(p.vel);
         double pos_mag = magnitude(p.pos);
         double mvr = p.mass * vel_mag * pos_mag;
@@ -408,8 +402,8 @@ namespace
         appendLines(log_count.str());
     }
 
-    void logSimulationSummary(const SimulationContext &ctx, int current_log_interval_ms,
-                              double total_ke, double total_pe, double total_energy, int n_logs)
+    void logSimSum(const SimulationContext &ctx, int current_log_interval_ms,
+                   double total_ke, double total_pe, double total_energy, int n_logs)
     {
         static int prev_detailed_logs = 0;
         static long prev_logged_step_count = 0;
@@ -495,14 +489,13 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         auto &p = ctx.particles[i];
 
-        logParticleHeader(p, i);                     // Log particle header (type, index, charge)
-        logParticleForces(p, ctx, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
+        logParticleHeader(p, i);             // Log particle header (type, index, charge)
+        logForces(p, ctx, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
 
-        logParticleKinematics(p); // Log kinematics (position, velocity)
+        logPosAndRadius(p); // Log kinematics (position, velocity)
 
         // Log energy details (KE, PE, total E)
-        logParticleEnergy(p, i, ctx, total_ke, total_pe, total_energy,
-                          curr_highest_energy, curr_highest_energy_idx);
+        logEnergy(p, i, ctx, total_ke, total_pe, total_energy, curr_highest_energy, curr_highest_energy_idx);
 
         // Log proximity and metadata (nearest neighbor, highlight, angle)
         logParticleProximity(p, i, ctx, prev_highest_energy_idx, n_logs);
@@ -530,7 +523,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
     if (!log_only_closest_pair)
     {
-        logSimulationSummary(ctx, current_log_interval_ms, total_ke, total_pe, total_energy, n_logs);
+        logSimSum(ctx, current_log_interval_ms, total_ke, total_pe, total_energy, n_logs);
     }
 }
 
@@ -980,43 +973,52 @@ void physics_calc_thread(SimulationContext *ctx)
         // Dynamically adjust timestep based on particle proximity
         // Slow down when particles are very close for better accuracy
         double baseline_dt = ctx->baseline_time_step.load();
-        constexpr double PROXIMITY_SLOWDOWN_FACTOR = 0.01; // Slow down to 1% of DEFAULT_TIME_STEP when very close
-        double slow_dt = DEFAULT_TIME_STEP * PROXIMITY_SLOWDOWN_FACTOR;
-
         double new_dt;
         bool is_proximity_slowed = false;
 
-        // Skip proximity slowdown if user's baseline is already slower than our target
-        if (baseline_dt <= slow_dt)
+        if (ctx->proximity_slowdown_enabled.load())
         {
-            // User has manually set a very slow timestep - respect it
-            new_dt = baseline_dt;
-            is_proximity_slowed = false;
-        }
-        else if (min_dist_sq_this_step <= EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ)
-        {
-            // Very close - use slow timestep (1% of DEFAULT_TIME_STEP)
-            new_dt = slow_dt;
-            is_proximity_slowed = true;
-        }
-        else if (min_dist_sq_this_step >= NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ)
-        {
-            // Far apart - revert to user's baseline timestep
-            new_dt = baseline_dt;
+            constexpr double PROXIMITY_SLOWDOWN_FACTOR = 0.01; // Slow down to 1% of DEFAULT_TIME_STEP when very close
+            double slow_dt = DEFAULT_TIME_STEP * PROXIMITY_SLOWDOWN_FACTOR;
+
+            // Skip proximity slowdown if user's baseline is already slower than our target
+            if (baseline_dt <= slow_dt)
+            {
+                // User has manually set a very slow timestep - respect it
+                new_dt = baseline_dt;
+                is_proximity_slowed = false;
+            }
+            else if (min_dist_sq_this_step <= EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ)
+            {
+                // Very close - use slow timestep (1% of DEFAULT_TIME_STEP)
+                new_dt = slow_dt;
+                is_proximity_slowed = true;
+            }
+            else if (min_dist_sq_this_step >= NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ)
+            {
+                // Far apart - revert to user's baseline timestep
+                new_dt = baseline_dt;
+            }
+            else
+            {
+                // Interpolate logarithmically between slow and baseline timestep
+                double log_min_dist = std::log(EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
+                double log_max_dist = std::log(NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ);
+                double clamped_dist_sq = std::max(min_dist_sq_this_step, EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
+                double log_curr_dist = std::log(clamped_dist_sq);
+                double alpha = (log_curr_dist - log_min_dist) / (log_max_dist - log_min_dist);
+                double log_slow_dt = std::log(slow_dt);
+                double log_baseline_dt = std::log(baseline_dt);
+                double log_new_dt = log_slow_dt + alpha * (log_baseline_dt - log_slow_dt);
+                new_dt = std::exp(log_new_dt);
+                is_proximity_slowed = true; // Also considered slowed during interpolation
+            }
         }
         else
         {
-            // Interpolate logarithmically between slow and baseline timestep
-            double log_min_dist = std::log(EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
-            double log_max_dist = std::log(NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ);
-            double clamped_dist_sq = std::max(min_dist_sq_this_step, EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
-            double log_curr_dist = std::log(clamped_dist_sq);
-            double alpha = (log_curr_dist - log_min_dist) / (log_max_dist - log_min_dist);
-            double log_slow_dt = std::log(slow_dt);
-            double log_baseline_dt = std::log(baseline_dt);
-            double log_new_dt = log_slow_dt + alpha * (log_baseline_dt - log_slow_dt);
-            new_dt = std::exp(log_new_dt);
-            is_proximity_slowed = true; // Also considered slowed during interpolation
+            // Proximity slowdown disabled - always use baseline timestep
+            new_dt = baseline_dt;
+            is_proximity_slowed = false;
         }
         ctx->time_step_duration.store(new_dt);
         ctx->is_proximity_slowed.store(is_proximity_slowed);

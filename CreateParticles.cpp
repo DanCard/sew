@@ -145,7 +145,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
     }
     else
     {
-        spawn_radius *= 1.5;
+        spawn_radius *= 1.35;
     }
     std::vector<Vec3> proton_positions;
     if (type == PROTON)
@@ -187,7 +187,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         std::cout << "  i " << i << p.short_name << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
         constexpr double ACTOR_RADIUS = 0.0095;
-        double actor_radius = ACTOR_RADIUS;
+        double actor_radius = (type == PROTON) ? ACTOR_RADIUS * 0.5 : ACTOR_RADIUS;
         RenderConfig::Geometry geo = (type == PROTON) ? RenderConfig::Geometry::Cone : RenderConfig::Geometry::Arrow;
         p.actor = createParticleActor(p.color, actor_radius, Vec3{0.0, 1.0, 0.0}, geo);
         TagParticleIndex(p.actor, static_cast<int>(ctx.particles.size() - 1));
@@ -208,15 +208,15 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
             p.actor_local_scale = {1.0, 1.0, 1.0};
         }
 
-        constexpr Vec3 ELECTRON_FORCE_COLOR{0.95, 0.35, 0.35};
+        constexpr Vec3 ELECTRON_FORCE_COLOR{0.95, 0.60, 0.20}; // Orange
         constexpr Vec3 PROTON_FORCE_COLOR{0.25, 0.55, 0.95};
         ForceArrowComponents electron_arrow = createForceArrowActor(ELECTRON_FORCE_COLOR);
         ForceArrowComponents proton_arrow = createForceArrowActor(PROTON_FORCE_COLOR);
         constexpr Vec3 TOTAL_ELECTRIC_FORCE_COLOR{0.35, 0.95, 0.35};
         constexpr Vec3 TOTAL_FORCE_COLOR{0.95, 0.95, 0.95};
         constexpr Vec3 DIPOLE_WITH_MOVING_CHARGE_FORCE_COLOR{0.95, 0.85, 0.25};
-        constexpr Vec3 DIPOLE_FORCE_COLOR{0.95, 0.55, 0.15};
-        constexpr Vec3 MOVING_CHARGE_FORCE_COLOR{0.75, 0.35, 0.95}; // Purple for Lorentz force
+        constexpr Vec3 DIPOLE_FORCE_COLOR{0.95, 0.45, 0.85};        // Pink
+        constexpr Vec3 MOVING_CHARGE_FORCE_COLOR{0.95, 0.30, 0.30}; // Red for Lorentz force
         ForceArrowComponents total_electric_arrow = createForceArrowActor(TOTAL_ELECTRIC_FORCE_COLOR);
         ForceArrowComponents total_arrow = createForceArrowActor(TOTAL_FORCE_COLOR);
         ForceArrowComponents dipole_with_moving_charge_arrow = createForceArrowActor(DIPOLE_WITH_MOVING_CHARGE_FORCE_COLOR);

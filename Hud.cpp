@@ -110,11 +110,12 @@ void updateUI(SimulationContext *ctx)
 
     std::string dyn_log_status = ctx->dynamic_logging_enabled ? "ON" : "OFF";
     std::string vec_detail_status = ctx->log_vector_details_to_console ? "ON" : "OFF";
+    std::string prox_slowdown_status = ctx->proximity_slowdown_enabled ? "ON" : "OFF";
     std::string controls_text =
-        "Controls: P, G, Z, S(separate), O(orbit), L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), Up/Down(dt), '['/']'(LogInt)\n"
+        "Controls: P, G, Z, S(separate), O(orbit), L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), X(ProxSlow:" + prox_slowdown_status + "), Up/Down(dt), '['/']'(LogInt)\n"
         "\n"
-        "Force Arrows: Total (white), Electric (green), Dipole+Moving-charge (yellow), Dipole-only (orange), Lorentz (purple)\n"
-        "              Electron-force (red), Proton-force (blue)";
+        "Force Arrows: Total (white), Electric (lime green), Dipole+Moving-charge (yellow), Dipole-only (pink), Lorentz (red)\n"
+        "              Electron-force (orange), Proton-force (blue)";
     ctx->controls_actor->SetInput(controls_text.c_str());
 
     ctx->timer_log->StopTimer();

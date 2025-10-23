@@ -118,11 +118,8 @@ struct SimulationContext
     std::atomic<size_t> closest_particle_idx1{0}; // When particles are close we lower delta time to lower simulation error
     std::atomic<size_t> closest_particle_idx2{0}; // Simulation error occurs because of huge forces and particles moving fast.
     std::atomic<bool> is_proximity_slowed{false}; // True when timestep is reduced due to particle proximity
+    std::atomic<bool> proximity_slowdown_enabled{false}; // Enable/disable proximity-based timestep adjustment
     std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
-    std::atomic<bool> log_coulomb_details{true};
-    std::atomic<bool> log_energy_details{true};
-    std::atomic<bool> log_force_details{true};
-    std::atomic<bool> log_magnet_details{true};
     std::atomic<bool> log_vector_details_to_console{false};
     std::atomic<bool> show_source_force_arrows{false};
     double sum_of_proton_charges; // Equals: num_electrons * E_CHARGE;
