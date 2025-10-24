@@ -25,7 +25,7 @@ constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
 // To do: Make this variable based on number of particles.
 constexpr double R0_POTENTIAL_WELL = 9e-14;  // Like mgh , height is based on the radius of the planet.
-constexpr double CLAMP_TOTAL_ENERGY = 1e-14; // Trial and error
+constexpr double CLAMP_TOTAL_ENERGY = 1e-11; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -202,10 +202,11 @@ namespace
             << " PE " << potential_energy
             << " limit " << CLAMP_TOTAL_ENERGY
             << " dot(r,v_old) " << dot(p.pos, old_vel)
-            << " v old " << magnitude(old_vel) << " →" << old_vel
-            << " v new " << magnitude(p.vel) << " →" << p.vel
+            << " v old " << std::setprecision(2) << magnitude(old_vel) // << " →" << old_vel
+            << " v new " << std::setprecision(2) << magnitude(p.vel)   // << " →" << p.vel
             << enable_plain_vec_format
-            // << " pos" << p.pos
+            << " r " << magnitude(p.pos)
+            << " pos" << p.pos
             << std::fixed
             << " steps " << ctx.n_time_steps.load()
             << "\n";
@@ -906,7 +907,7 @@ namespace
                     if (total_energy > CLAMP_TOTAL_ENERGY)
                     {
                         Vec3 old_vel = p.vel;
-                        p.vel = p.vel * 0.9;
+                        p.vel = p.vel * 0.8;
                         p.clamped = true;
                         p.n_clamped += 1;
                         logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);
