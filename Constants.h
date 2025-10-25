@@ -10,6 +10,7 @@ constexpr double K_MAGNETIC = 1e-7;            // mu_0 / (4 * PI)
 constexpr double BOHR_MAGNETON = 9.274e-24;    // J/T
 constexpr double PARTICLE_MAGNETON = 6e-24;    // J/T
 constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
+constexpr double SPEED_OF_LIGHT = 299792458.0; // m/s
 
 // Lorentz force calculations are always included in the simulation.
 // Set to 0 if you need to compute magnetic dipole orientation in the physics thread instead of the render thread.

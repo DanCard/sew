@@ -25,7 +25,7 @@ constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
 // To do: Make this variable based on number of particles.
 constexpr double R0_POTENTIAL_WELL = 9e-14;  // Like mgh , height is based on the radius of the planet.
-constexpr double CLAMP_TOTAL_ENERGY = 1e-11; // Trial and error
+constexpr double CLAMP_TOTAL_ENERGY = 1e-10; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -112,8 +112,9 @@ namespace
         stream.flush();
     }
 
-    void writePhysicsDetailedLog(const std::string &text)
+    void writePhysicsDetailedLog(const std::string &text, SimulationContext &ctx)
     {
+        ctx.num_detailed_file_logs += 1; // Exit after 10K invocations to avoid filling up disk, in Hud.cpp
         auto &stream = physicsDetailedLogStream();
         if (!stream.is_open())
             return;
@@ -192,7 +193,6 @@ namespace
                         double potential_energy,
                         const Vec3 &old_vel)
     {
-        ctx.num_detailed_file_logs += 1; // For logging / debug.  Exit after 10K invocations to avoid filling up disk.
         std::ostringstream oss;
         oss << "clamp "
             << (p.type == ELECTRON ? "E" : "P") << p.index
@@ -210,7 +210,7 @@ namespace
             << std::fixed
             << " steps " << ctx.n_time_steps.load()
             << "\n";
-        writePhysicsDetailedLog(oss.str());
+        writePhysicsDetailedLog(oss.str(), ctx);
     }
 
     // ============================================================================
@@ -243,7 +243,7 @@ namespace
         appendLines(header.str());
     }
 
-    void logForces(const Particle &p, const SimulationContext &ctx, bool show_vec_details)
+    void logForces(const Particle &p, bool show_vec_details)
     {
         auto append_force_entry = [&](const std::string &label, const Vec3 &vec) -> double
         {
@@ -490,8 +490,8 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         auto &p = ctx.particles[i];
 
-        logParticleHeader(p, i);             // Log particle header (type, index, charge)
-        logForces(p, ctx, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
+        logParticleHeader(p, i);        // Log particle header (type, index, charge)
+        logForces(p, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
 
         logPosAndRadius(p); // Log kinematics (position, velocity)
 
@@ -512,7 +512,6 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         p.n_clamped = 0;
         p.max_energy = -100;
         p.min_energy = 100;
-        p.prev_dipole_forces_for_log = p.dipole_with_moving_charge_forces_log;
         // Reset line text buffer.
         cons_line_g.clear();
         cons_line_g.str("");
@@ -549,6 +548,70 @@ namespace
     }
 
     /*
+        ANOMALY DETECTION LOGGING
+        =========================
+        Checks for and logs concerning physical conditions during pair force calculations.
+    */
+    void maybeLogPairDetails(
+        Particle &p1,
+        Particle &p2,
+        double distance,
+        const Vec3 &e_force_vec,
+        const Vec3 &dipole_dipole_force_on_p2,
+        SimulationContext *ctx)
+    {
+        constexpr double FORCE_CHANGE_THRESHOLD = 2; // If greater than 200% force change then log
+        constexpr double FEMTOMETER = 1e-15;         // meters
+
+        // Check distance < 1 femtometer
+        bool should_log = distance < FEMTOMETER;
+
+        // Check velocity > speed of light for both particles
+        double v1_mag = magnitude(p1.vel);
+        double v2_mag = magnitude(p2.vel);
+        should_log = v1_mag > SPEED_OF_LIGHT && distance < 1e-14 || should_log;
+        should_log = v2_mag > SPEED_OF_LIGHT && distance < 1e-14 || should_log;
+
+        // Check force change > 100% for both particles
+        // Note: We're checking accumulated forces, which includes contributions from all particles
+        Vec3 p1_current_total_force = p1.e_force + p1.dipole_dipole_force + p1.dipole_with_moving_charge_forces;
+        Vec3 p2_current_total_force = p2.e_force + p2.dipole_dipole_force + p2.dipole_with_moving_charge_forces;
+        double p1_tot_f_p = magnitude(p1.prev_total_force);
+        double p2_tot_f_p = magnitude(p2.prev_total_force);
+        p1.lorentz_force = p1.charge * cross(p1.vel, p1.B_field);
+        p2.lorentz_force = p2.charge * cross(p2.vel, p2.B_field);
+        double p1_tot_f = magnitude(p1.e_force + p1.dipole_dipole_force + p1.dipole_with_moving_charge_forces + p1.lorentz_force);
+        double p2_tot_f = magnitude(p2.e_force + p2.dipole_dipole_force + p2.dipole_with_moving_charge_forces + p2.lorentz_force);
+
+        double prev_mag = magnitude(p1.prev_total_force);
+        double curr_mag = magnitude(p1_current_total_force);
+        double p1_force_change_ratio = p1_tot_f / p1_tot_f_p;
+        double p2_force_change_ratio = p2_tot_f / p2_tot_f_p;
+        should_log = p1_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
+        should_log = p2_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
+
+        if (!should_log)
+            return;
+        std::ostringstream detail;
+        detail << p1.short_name << "↔" << p2.short_name
+               << std::scientific << std::setprecision(2) << enable_plain_vec_format
+               << "  Distance: " << distance << " m (" << std::defaultfloat << std::setprecision(3)
+               << (distance * 1e15) << " fm)"
+               << std::scientific << std::setprecision(2)
+               << "\t" << p1.short_name << " vel " << v1_mag << " m/s (" << std::fixed << std::setprecision(2)
+               << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific << std::setprecision(2)
+               << "    " << p2.short_name << " vel " << v2_mag << " m/s (" << std::fixed
+               << std::setprecision(2) << (v2_mag / SPEED_OF_LIGHT) << "c)"
+               << std::scientific << std::setprecision(2)
+               << "  E-force : " << magnitude(e_force_vec)
+               << "  Dip-dip : " << magnitude(dipole_dipole_force_on_p2)
+               << "\n   " << p1.short_name << " t f: " << p1_tot_f << " prev: " << p1_tot_f_p << " delta " << std::fixed << ((p1_tot_f_p / p1_tot_f) * 100) << "%"
+               << "\n   " << p2.short_name << " t f: " << p2_tot_f << " prev: " << p2_tot_f_p << " delta " << std::fixed << ((p2_tot_f_p / p2_tot_f) * 100) << "%"
+               << "  steps: " << ctx->n_time_steps.load() << "\n";
+        writePhysicsDetailedLog(detail.str(), *ctx);
+    }
+
+    /*
         MAGNETIC FORCE CALCULATIONS
         ===========================
 
@@ -580,21 +643,20 @@ namespace
               - In calcPairForces: accumulate B-field contributions into p.B_field
               - In calcEnergyForParticle: apply Lorentz force F = q(v × B_total)
     */
-
-    double calcPairForces(Particle &p1, Particle &p2)
+    double calcPairForces(Particle &p1, Particle &p2, SimulationContext *ctx)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
-        double dist_mag_sq = magnitude_sq(dist_vec);
+        double dist_magnitude_sq = magnitude_sq(dist_vec);
 
         /*
             ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
         */
-        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-28;
-        double dist_mag_squared_safe = dist_mag_sq + FORCE_SOFTENING_FACTOR_SQ;
-        double distance_mag = std::sqrt(dist_mag_squared_safe);
-        Vec3 unit_dist_vec = dist_vec / distance_mag;
+        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-30;
+        double dist_magnitude_sq_safe = dist_magnitude_sq + FORCE_SOFTENING_FACTOR_SQ;
+        double dist_magnitude_safe = std::sqrt(dist_magnitude_sq_safe);
+        Vec3 unit_dist_vec = dist_vec / dist_magnitude_safe;
 
-        double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_mag_squared_safe;
+        double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_magnitude_sq_safe;
         Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
 
         p1.e_force -= e_force_vec;
@@ -648,7 +710,7 @@ namespace
         double p2_moment_dot_rhat = dot(p2_dipole_moment, unit_dist_vec);
         double mu1_dot_mu2 = dot(p1_dipole_moment, p2_dipole_moment);
 
-        double softened_distance_to_the_fourth = dist_mag_squared_safe * dist_mag_squared_safe;
+        double softened_distance_to_the_fourth = dist_magnitude_sq_safe * dist_magnitude_sq_safe;
         double dipole_force_prefactor = (3.0 * K_MAGNETIC) / softened_distance_to_the_fourth;
 
         // Force components from dipole-dipole interaction (see Jackson EM, eq. 5.58)
@@ -693,7 +755,7 @@ namespace
 
             https://en.wikipedia.org/wiki/Magnetic_dipole#Forces_between_two_magnetic_dipoles
         */
-        double softened_distance_cubed = distance_mag * dist_mag_squared_safe;
+        double softened_distance_cubed = dist_magnitude_safe * dist_magnitude_sq_safe;
         double inverse_softened_distance_cubed = 1.0 / softened_distance_cubed;
 
         // Force on p2's dipole from p1's moving charge B-field
@@ -749,7 +811,7 @@ namespace
                                       (dipole_field_projection_from_p1 - p1_dipole_moment);
 
         // B-field at p2's location from p1's moving charge (Biot-Savart)
-        Vec3 B_biot_savart_from_p1_at_p2 = (K_MAGNETIC * p1.charge / dist_mag_squared_safe) *
+        Vec3 B_biot_savart_from_p1_at_p2 = (K_MAGNETIC * p1.charge / dist_magnitude_sq_safe) *
                                            cross(p1.vel, unit_dist_vec);
 
         // Total B-field at p2 from p1 (both dipole and moving charge contributions)
@@ -762,7 +824,7 @@ namespace
                                       (dipole_field_projection_from_p2 - p2_dipole_moment);
 
         // B-field at p1's location from p2's moving charge (Biot-Savart)
-        Vec3 B_biot_savart_from_p2_at_p1 = (K_MAGNETIC * p2.charge / dist_mag_squared_safe) *
+        Vec3 B_biot_savart_from_p2_at_p1 = (K_MAGNETIC * p2.charge / dist_magnitude_sq_safe) *
                                            cross(p2.vel, unit_vec_from_p2_to_p1);
 
         // Total B-field at p1 from p2 (both dipole and moving charge contributions)
@@ -777,7 +839,7 @@ namespace
             detail << "mag-detail pair "
                    << p1.type_str << p1.index << "↔" << p2.type_str << p2.index
                    << std::scientific << std::setprecision(2) << enable_plain_vec_format
-                   << "\n  Distance: " << std::sqrt(dist_mag_squared_safe)
+                   << "\n  Distance: " << std::sqrt(dist_magnitude_sq_safe)
                    << "\n  μ₁: " << magnitude(p1_dipole_moment) << " ⮕" << p1_dipole_moment
                    << "\n  μ₂: " << magnitude(p2_dipole_moment) << " ⮕" << p2_dipole_moment
                    << "\n  [1] Dipole↔Dipole force on p2: " << magnitude(dipole_dipole_force_on_p2)
@@ -796,7 +858,14 @@ namespace
             writePhysicsDetailedLog(detail.str());
         }
 #endif
-        return dist_mag_sq;
+
+        // Check for anomalies and log details if detected (skip on first timestep)
+        if (ctx->n_time_steps > 0 && dist_magnitude_safe < 1e-13)
+        {
+            maybeLogPairDetails(p1, p2, dist_magnitude_safe, e_force_vec, dipole_dipole_force_on_p2, ctx);
+        }
+
+        return dist_magnitude_sq;
     }
 
     void calcEnergyForParticle(Particle &p, SimulationContext &ctx, double dt)
@@ -944,6 +1013,7 @@ void physics_calc_thread(SimulationContext *ctx)
             current_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
             p.charge = p.base_charge * (1.0 + cos(current_phase));
             p.magnet_strength = p.base_magnet * (1.0 + cos(current_phase + PI));
+            p.prev_total_force = p.total_force;
         }
 
         double min_dist_sq_this_step = std::numeric_limits<double>::max();
@@ -956,10 +1026,10 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
-                double dist_mag_sq = calcPairForces(p1, p2);
-                if (dist_mag_sq < min_dist_sq_this_step)
+                double dist_magnitude_sq = calcPairForces(p1, p2, ctx);
+                if (dist_magnitude_sq < min_dist_sq_this_step)
                 {
-                    min_dist_sq_this_step = dist_mag_sq;
+                    min_dist_sq_this_step = dist_magnitude_sq;
                     closest_idx1 = i;
                     closest_idx2 = j;
                 }

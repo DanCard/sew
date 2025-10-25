@@ -94,12 +94,7 @@ struct Particle
     vtkSmartPointer<vtkTransform> magnetic_field_transform;
     vtkSmartPointer<vtkActor> moving_charge_force_actor;
     vtkSmartPointer<vtkTransform> moving_charge_force_transform;
-    Vec3 prev_dipole_forces_for_log{0, 0, 0};
-    double prev_dipole_forces_mag = 0.0;
-    Vec3 prev_dipole_forces_monitor{0, 0, 0};
-    bool has_prev_dipole_forces_sample = false;
-    int dipole_forces_fluctuation_streak = 0;
-    bool dipole_forces_debug_break_invoked = false;
+    Vec3 prev_total_force{0, 0, 0};
 };
 
 struct SimulationContext
@@ -115,9 +110,9 @@ struct SimulationContext
     std::atomic<bool> dynamic_logging_enabled{false};
     // Used when we want extra logging if particles are close
     std::atomic<double> min_particle_dist_sq{0.0};
-    std::atomic<size_t> closest_particle_idx1{0}; // When particles are close we lower delta time to lower simulation error
-    std::atomic<size_t> closest_particle_idx2{0}; // Simulation error occurs because of huge forces and particles moving fast.
-    std::atomic<bool> is_proximity_slowed{false}; // True when timestep is reduced due to particle proximity
+    std::atomic<size_t> closest_particle_idx1{0};        // When particles are close we lower delta time to lower simulation error
+    std::atomic<size_t> closest_particle_idx2{0};        // Simulation error occurs because of huge forces and particles moving fast.
+    std::atomic<bool> is_proximity_slowed{false};        // True when timestep is reduced due to particle proximity
     std::atomic<bool> proximity_slowdown_enabled{false}; // Enable/disable proximity-based timestep adjustment
     std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
     std::atomic<bool> log_vector_details_to_console{false};

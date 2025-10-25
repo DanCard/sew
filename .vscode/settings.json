@@ -72,6 +72,18 @@
         "ostream": "cpp",
         "stdexcept": "cpp",
         "typeinfo": "cpp",
-        "format": "cpp"
+        "format": "cpp",
+        "cstdarg": "cpp",
+        "numeric": "cpp",
+        "streambuf": "cpp",
+        "cinttypes": "cpp",
+        "clocale": "cpp",
+        "cwctype": "cpp",
+        "numbers": "cpp",
+        "queue": "cpp",
+        "ranges": "cpp",
+        "span": "cpp",
+        "text_encoding": "cpp",
+        "variant": "cpp"
     }
 }
