@@ -66,9 +66,10 @@ struct Particle
     double magnet_strength = 0.0; // Magnetic momement strength.  Sinusoidal between 0 and 2 bohr magneton.
 
     // Below used for logging.
-    bool clamped = false;    // Did we lower the total energy?
-    int n_clamped = 0;       // Number of times we clamped between periodic logging.
-    double max_energy = 0.0; // Max energy calculated between a logging interval.
+    bool clamped = false;         // Did we lower the total energy?
+    int n_clamped = 0;            // Number of times we clamped between periodic logging.
+    bool precision_loss = false;  // Did position update get lost to floating-point precision?
+    double max_energy = 0.0;      // Max energy calculated between a logging interval.
     double min_energy = 100;
 
     vtkSmartPointer<vtkLODActor> actor;

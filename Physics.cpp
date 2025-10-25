@@ -244,6 +244,12 @@ namespace
         header << p.short_name << std::fixed << std::setw(4) << std::setprecision(0)
                << charge_percent << "%";
 
+        // Add precision loss flag if detected during this interval
+        if (p.precision_loss)
+        {
+            header << "ε"; // Epsilon: indicates infinitesimal dist lost to rounding
+        }
+
         appendLines(header.str());
     }
 
@@ -251,26 +257,26 @@ namespace
     {
         auto append_force_entry = [&](const std::string &label, const Vec3 &vec) -> double
         {
-            double mag_vec = magnitude(vec);
-            std::string mag_str = format_exp(mag_vec);
-            file_line_g << " " << label << " " << mag_str << " ⮕" << enable_compact_vec_format << vec;
-            cons_line_g << " " << label << " " << mag_str;
+            double vec_len = magnitude(vec);
+            std::string len_str = format_exp(vec_len);
+            file_line_g << " " << label << " " << len_str << " ⮕" << enable_compact_vec_format << vec;
+            cons_line_g << " " << label << " " << len_str;
             if (show_vec_details)
             {
                 cons_line_g << " ⮕" << enable_compact_vec_format << vec;
             }
-            return mag_vec;
+            return vec_len;
         };
 
         // Log total force and its angle
-        double total_force_mag = append_force_entry("tot", p.total_force);
+        double total_force_len = append_force_entry("tot", p.total_force);
 
-        if (total_force_mag > 1e-24)
+        if (total_force_len > 1e-24)
         {
             constexpr double RAD_TO_DEG = 180.0 / PI;
-            double xy_plane_mag = std::hypot(p.total_force[0], p.total_force[1]);
+            double xy_plane_len = std::hypot(p.total_force[0], p.total_force[1]);
             double azimuth_deg = std::atan2(p.total_force[1], p.total_force[0]) * RAD_TO_DEG;
-            double elevation_deg = std::atan2(p.total_force[2], xy_plane_mag) * RAD_TO_DEG;
+            double elevation_deg = std::atan2(p.total_force[2], xy_plane_len) * RAD_TO_DEG;
 
             std::ostringstream angles;
             angles << std::fixed << std::setprecision(0)
@@ -304,13 +310,13 @@ namespace
 
     void logPosAndRadius(const Particle &p)
     {
-        double vel_mag = magnitude(p.vel);
-        double pos_mag = magnitude(p.pos);
+        double vel_len = magnitude(p.vel);
+        double pos_len = magnitude(p.pos);
 
         std::ostringstream pos_vel_stream;
         pos_vel_stream << std::scientific
-                       << "  r " << std::setprecision(2) << pos_mag
-                       << "  Vel " << std::setprecision(2) << format_exp(vel_mag);
+                       << "  r " << std::setprecision(2) << pos_len
+                       << "  Vel " << std::setprecision(2) << format_exp(vel_len);
 
         appendLines(pos_vel_stream.str());
     }
@@ -319,9 +325,9 @@ namespace
                    double &total_ke, double &total_pe, double &total_energy,
                    double &curr_highest_energy, size_t &curr_highest_energy_idx)
     {
-        double vel_mag = magnitude(p.vel);
-        double pos_mag = magnitude(p.pos);
-        double mvr = p.mass * vel_mag * pos_mag;
+        double vel_len = magnitude(p.vel);
+        double pos_len = magnitude(p.pos);
+        double mvr = p.mass * vel_len * pos_len;
         float planck = static_cast<float>((mvr / PLANK) * 100.0);
 
         if (planck > 100)
@@ -515,6 +521,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         // Reset per-logging-interval counters
         p.n_clamped = 0;
+        p.precision_loss = false;
         p.max_energy = -100;
         p.min_energy = 100;
         // Reset line text buffer.
@@ -612,7 +619,6 @@ namespace
 
         static double prev_total_force[8][8];
         static Vec3 prev_position[8];
-        static double prev_sim_time[8] = {0.0};
 
         if (ctx->n_time_steps > 0)
         {
@@ -645,9 +651,9 @@ namespace
             detail << p1.short_name << "↔" << p2.short_name
                    << std::scientific << std::setprecision(2) << enable_plain_vec_format
                    << "  Distance: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
-                   << "\n\t" << p1.short_name << " q=" << p1.charge << " C (" << std::fixed << std::setprecision(0) << p1_charge_percent << "%)" << std::scientific << std::setprecision(2) << ", vel " << v1_mag << " m/s (" << std::fixed << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
+                   << "\n\t" << p1.short_name << " q " << std::setw(4) << std::fixed << std::setprecision(0) << p1_charge_percent << "%" << std::scientific << std::setprecision(2) << ", vel " << v1_mag << " m/s (" << std::fixed << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
                    << "   dist traveled " << p1_dist_traveled << " m, expected (v×dt) " << p1_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p1_ratio << std::scientific << std::setprecision(2)
-                   << "\n\t" << p2.short_name << " q=" << p2.charge << " C (" << std::fixed << std::setprecision(0) << p2_charge_percent << "%)" << std::scientific << std::setprecision(2) << ", vel " << v2_mag << " m/s (" << std::fixed << (v2_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
+                   << "\n\t" << p2.short_name << " q " << std::setw(4) << std::fixed << std::setprecision(0) << p2_charge_percent << "%" << std::scientific << std::setprecision(2) << ", vel " << v2_mag << " m/s (" << std::fixed << (v2_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
                    << "   dist traveled " << p2_dist_traveled << " m, expected (v×dt) " << p2_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p2_ratio << std::scientific << std::setprecision(2)
                    << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " delta " << std::fixed
                    << ((p1_tot_f_p / p1_tot_f) * 100) << "%" << std::scientific
@@ -732,17 +738,17 @@ namespace
     double calcPairForces(Particle &p1, Particle &p2, SimulationContext *ctx)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
-        double dist_magnitude_sq = magnitude_sq(dist_vec);
+        double distance_len_sq = magnitude_sq(dist_vec);
 
         /*
             ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
         */
         constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-30;
-        double dist_magnitude_sq_safe = dist_magnitude_sq + FORCE_SOFTENING_FACTOR_SQ;
-        double dist_magnitude_safe = std::sqrt(dist_magnitude_sq_safe);
-        Vec3 unit_dist_vec = dist_vec / dist_magnitude_safe;
+        double dist_len_sq_safe = distance_len_sq + FORCE_SOFTENING_FACTOR_SQ;
+        double dist_len_safe = std::sqrt(dist_len_sq_safe);
+        Vec3 unit_dist_vec = dist_vec / dist_len_safe;
 
-        double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_magnitude_sq_safe;
+        double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_len_sq_safe;
         Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
 
         p1.e_force -= e_force_vec;
@@ -796,7 +802,7 @@ namespace
         double p2_moment_dot_rhat = dot(p2_dipole_moment, unit_dist_vec);
         double mu1_dot_mu2 = dot(p1_dipole_moment, p2_dipole_moment);
 
-        double softened_distance_to_the_fourth = dist_magnitude_sq_safe * dist_magnitude_sq_safe;
+        double softened_distance_to_the_fourth = dist_len_sq_safe * dist_len_sq_safe;
         double dipole_force_prefactor = (3.0 * K_MAGNETIC) / softened_distance_to_the_fourth;
 
         // Force components from dipole-dipole interaction (see Jackson EM, eq. 5.58)
@@ -841,7 +847,7 @@ namespace
 
             https://en.wikipedia.org/wiki/Magnetic_dipole#Forces_between_two_magnetic_dipoles
         */
-        double softened_distance_cubed = dist_magnitude_safe * dist_magnitude_sq_safe;
+        double softened_distance_cubed = dist_len_safe * dist_len_sq_safe;
         double inverse_softened_distance_cubed = 1.0 / softened_distance_cubed;
 
         // Force on p2's dipole from p1's moving charge B-field
@@ -897,7 +903,7 @@ namespace
                                       (dipole_field_projection_from_p1 - p1_dipole_moment);
 
         // B-field at p2's location from p1's moving charge (Biot-Savart)
-        Vec3 B_biot_savart_from_p1_at_p2 = (K_MAGNETIC * p1.charge / dist_magnitude_sq_safe) *
+        Vec3 B_biot_savart_from_p1_at_p2 = (K_MAGNETIC * p1.charge / dist_len_sq_safe) *
                                            cross(p1.vel, unit_dist_vec);
 
         // Total B-field at p2 from p1 (both dipole and moving charge contributions)
@@ -910,7 +916,7 @@ namespace
                                       (dipole_field_projection_from_p2 - p2_dipole_moment);
 
         // B-field at p1's location from p2's moving charge (Biot-Savart)
-        Vec3 B_biot_savart_from_p2_at_p1 = (K_MAGNETIC * p2.charge / dist_magnitude_sq_safe) *
+        Vec3 B_biot_savart_from_p2_at_p1 = (K_MAGNETIC * p2.charge / dist_len_sq_safe) *
                                            cross(p2.vel, unit_vec_from_p2_to_p1);
 
         // Total B-field at p1 from p2 (both dipole and moving charge contributions)
@@ -925,7 +931,7 @@ namespace
             detail << "mag-detail pair "
                    << p1.type_str << p1.index << "↔" << p2.type_str << p2.index
                    << std::scientific << std::setprecision(2) << enable_plain_vec_format
-                   << "\n  Distance: " << std::sqrt(dist_magnitude_sq_safe)
+                   << "\n  Distance: " << std::sqrt(dist_len_sq_safe)
                    << "\n  μ₁: " << magnitude(p1_dipole_moment) << " ⮕" << p1_dipole_moment
                    << "\n  μ₂: " << magnitude(p2_dipole_moment) << " ⮕" << p2_dipole_moment
                    << "\n  [1] Dipole↔Dipole force on p2: " << magnitude(dipole_dipole_force_on_p2)
@@ -945,16 +951,14 @@ namespace
         }
 #endif
 
-        // Check for anomalies and log details if detected (skip on first timestep)
-        {
-            maybeLogPairDetails(p1, p2, dist_magnitude_safe, e_force_vec, dipole_dipole_force_on_p2,
-                                dipole_force_on_p2_from_p1_moving_charge,
-                                dipole_force_on_p1_from_p2_moving_charge,
-                                B_total_from_p1_at_p2, B_total_from_p2_at_p1,
-                                ctx);
-        }
-
-        return dist_magnitude_sq;
+        // Log details near singularities
+        maybeLogPairDetails(p1, p2, dist_len_safe, e_force_vec, dipole_dipole_force_on_p2,
+                            dipole_force_on_p2_from_p1_moving_charge,
+                            dipole_force_on_p1_from_p2_moving_charge,
+                            B_total_from_p1_at_p2,
+                            B_total_from_p2_at_p1,
+                            ctx);
+        return distance_len_sq;
     }
 
     void calcEnergyForParticle(Particle &p, SimulationContext &ctx, double dt)
@@ -987,11 +991,11 @@ namespace
 
 #if used
         // Dipole force anomaly detection
-        double dipole_forces_magnitude = magnitude(p.dipole_with_moving_charge_forces_log);
-        double dipole_force_mag = magnitude(p.dipole_dipole_force_log);
-        if (dipole_force_mag > 0.0 && dipole_forces_magnitude > 0)
+        double dipole_forces_len = magnitude(p.dipole_with_moving_charge_forces_log);
+        double dipole_force_len = magnitude(p.dipole_dipole_force_log);
+        if (dipole_force_len > 0.0 && dipole_forces_len > 0)
         {
-            double ratio = dipole_force_mag / dipole_forces_magnitude;
+            double ratio = dipole_force_len / dipole_forces_len;
             constexpr double DIPOLE_FORCE_ANOMALY_RATIO = 10.0;
             if (ratio > DIPOLE_FORCE_ANOMALY_RATIO)
             {
@@ -999,8 +1003,8 @@ namespace
                 std::ostringstream oss;
                 oss << "dipole-force-anomaly\n"
                     << (p.type == ELECTRON ? "E" : "P") << p.index << std::scientific << std::setprecision(1)
-                    << " dipole_dipole_force " << dipole_force_mag << " ⮕" << p.dipole_dipole_force_log
-                    << "\n dipole_with_moving_charge_forces (total) " << dipole_forces_magnitude << " ⮕" << p.dipole_with_moving_charge_forces_log
+                    << " dipole_dipole_force " << dipole_force_len << " ⮕" << p.dipole_dipole_force_log
+                    << "\n dipole_with_moving_charge_forces (total) " << dipole_forces_len << " ⮕" << p.dipole_with_moving_charge_forces_log
                     << "\n moving_charge_force " << magnitude(p.moving_charge_force_log) << " ⮕" << p.moving_charge_force_log
                     << "\n lorentz_force " << magnitude(lorentz_force) << " ⮕" << lorentz_force
                     << "\n ratio " << ratio
@@ -1043,7 +1047,31 @@ namespace
         // Integrate motion: F = ma → a = F/m
         Vec3 accel = p.total_force / p.mass;
         p.vel = p.vel + accel * dt;
-        p.pos = p.pos + p.vel * dt;
+
+        Vec3 old_pos = p.pos;
+        Vec3 dist = p.vel * dt;
+        p.pos = p.pos + dist;
+        Vec3 actual_dist = p.pos - old_pos;
+
+        // Detect floating-point precision loss in position update
+        double expected_dist_len = magnitude(dist);
+        double actual_dist_len = magnitude(actual_dist);
+        if (expected_dist_len > 1e-30 && actual_dist_len == 0.0)
+        {
+            p.precision_loss = true; // Flag for interval logging
+
+            std::ostringstream precision_loss_log;
+            precision_loss_log << "PRECISION LOSS DETECTED: " << p.short_name
+                               << std::scientific << std::setprecision(2) << enable_plain_vec_format
+                               << "\n  Position len: " << magnitude(old_pos) << " m"
+                               << "\n  Expected dist: " << expected_dist_len << " m ⮕" << dist
+                               << "\n  Actual dist: " << actual_dist_len << " m"
+                               << "\n  Ratio (pos/disp): " << (magnitude(old_pos) / expected_dist_len)
+                               << "\n  Velocity: " << magnitude(p.vel) << " m/s ⮕" << p.vel
+                               << "\n  Timestep: " << dt << " s"
+                               << "\n  Steps: " << ctx.n_time_steps.load() << "\n";
+            writePhysicsDetailedLog(precision_loss_log.str(), ctx);
+        }
 
         // Energy calculations and clamping
         double ke = 0.5 * p.mass * magnitude_sq(p.vel);
@@ -1115,10 +1143,10 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
-                double dist_magnitude_sq = calcPairForces(p1, p2, ctx);
-                if (dist_magnitude_sq < min_dist_sq_this_step)
+                double distance_len_sq = calcPairForces(p1, p2, ctx);
+                if (distance_len_sq < min_dist_sq_this_step)
                 {
-                    min_dist_sq_this_step = dist_magnitude_sq;
+                    min_dist_sq_this_step = distance_len_sq;
                     closest_idx1 = i;
                     closest_idx2 = j;
                 }
