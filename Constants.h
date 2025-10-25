@@ -18,7 +18,7 @@ constexpr double SPEED_OF_LIGHT = 299792458.0; // m/s
 
 constexpr double F_ELECTRON = 1.235674E20;                                                        // Hz
 constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);                                 // Hz
-constexpr double DEFAULT_TIME_STEP = 1e-29;                                                       // seconds
+constexpr double DEFAULT_TIME_STEP = 1e-28;                                                       // seconds
 constexpr double SLOW_TIME_STEP = DEFAULT_TIME_STEP * 0.1;                                        // Reduced timestep when particles are very close
 constexpr double EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ = 2e-29;                                    // m^2
 constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ * 64.0; // m^2

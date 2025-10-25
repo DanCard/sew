@@ -244,12 +244,6 @@ namespace
         header << p.short_name << std::fixed << std::setw(4) << std::setprecision(0)
                << charge_percent << "%";
 
-        // Add precision loss flag if detected during this interval
-        if (p.precision_loss)
-        {
-            header << "ε"; // Epsilon: indicates infinitesimal dist lost to rounding
-        }
-
         appendLines(header.str());
     }
 
@@ -310,13 +304,11 @@ namespace
 
     void logPosAndRadius(const Particle &p)
     {
-        double vel_len = magnitude(p.vel);
-        double pos_len = magnitude(p.pos);
-
         std::ostringstream pos_vel_stream;
         pos_vel_stream << std::scientific
-                       << "  r " << std::setprecision(2) << pos_len
-                       << "  Vel " << std::setprecision(2) << format_exp(vel_len);
+                       << "  r " << std::setprecision(2) << magnitude(p.pos)
+                       << "  Vel " << std::setprecision(2) << format_exp(magnitude(p.vel))
+                       << (p.precision_loss_since_last_log ? " ε" : "  ");
 
         appendLines(pos_vel_stream.str());
     }
@@ -361,10 +353,10 @@ namespace
 
         std::ostringstream e_os;
         e_os << std::setprecision(2) << std::scientific
-             << "  ke " << ke
-             << "  pe " << pe
-             << "  e " << energy << (p.clamped ? " >" : "  ")
-             << "  ℏ " << std::fixed << std::setw(3) << std::setprecision(0) << planck
+             << " ke " << ke
+             << " pe " << pe
+             << " te " << energy << (p.clamped ? " >" : "  ")
+             << " ℏ " << std::fixed << std::setw(3) << std::setprecision(0) << planck
              << std::scientific << std::setprecision(2);
 
         file_line_g << e_os.str();
@@ -521,7 +513,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
         // Reset per-logging-interval counters
         p.n_clamped = 0;
-        p.precision_loss = false;
+        p.precision_loss_since_last_log = false; // Clear sticky precision loss flag (only cleared here)
         p.max_energy = -100;
         p.min_energy = 100;
         // Reset line text buffer.
@@ -582,6 +574,9 @@ namespace
         if (ctx->particles.size() > 8)
             return;
 
+        int idx1 = p1.index;
+        int idx2 = p2.index;
+
         // Check distance < 1 femtometer
         bool should_log = distance < FEMTOMETER;
 
@@ -622,8 +617,8 @@ namespace
 
         if (ctx->n_time_steps > 0)
         {
-            p1_tot_f_p = prev_total_force[p1.index][p2.index];
-            p2_tot_f_p = prev_total_force[p2.index][p1.index];
+            p1_tot_f_p = prev_total_force[idx1][idx2];
+            p2_tot_f_p = prev_total_force[idx2][idx1];
 
             p1_force_change_ratio = p1_tot_f / p1_tot_f_p;
             p2_force_change_ratio = p2_tot_f / p2_tot_f_p;
@@ -636,13 +631,11 @@ namespace
         if (should_log)
         {
             // Calculate elapsed time and expected vs actual distance
-            double p1_dist_traveled = magnitude(p1.pos - prev_position[p1.index]);
-            double p2_dist_traveled = magnitude(p2.pos - prev_position[p2.index]);
+            double p1_dist_traveled = magnitude(p1.pos - prev_position[idx1]);
+            double p2_dist_traveled = magnitude(p2.pos - prev_position[idx2]);
             double dt = ctx->time_step_duration;
             double p1_expected_dist = v1_mag * dt;
             double p2_expected_dist = v2_mag * dt;
-            double p1_ratio = (p1_expected_dist > 1e-40) ? (p1_dist_traveled / p1_expected_dist) : 0.0;
-            double p2_ratio = (p2_expected_dist > 1e-40) ? (p2_dist_traveled / p2_expected_dist) : 0.0;
 
             float p1_charge_percent = (p1.charge / E_CHARGE) * 100.0f;
             float p2_charge_percent = (p2.charge / E_CHARGE) * 100.0f;
@@ -651,30 +644,29 @@ namespace
             detail << p1.short_name << "↔" << p2.short_name
                    << std::scientific << std::setprecision(2) << enable_plain_vec_format
                    << "  Distance: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
+                   << "   dt " << dt << "  steps: " << ctx->n_time_steps.load() << (p1.precision_loss_prev_step ? " ε" : "  ") << (p2.precision_loss_prev_step ? " ε" : "  ")
+
                    << "\n\t" << p1.short_name << " q " << std::setw(4) << std::fixed << std::setprecision(0) << p1_charge_percent << "%" << std::scientific << std::setprecision(2) << ", vel " << v1_mag << " m/s (" << std::fixed << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
-                   << "   dist traveled " << p1_dist_traveled << " m, expected (v×dt) " << p1_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p1_ratio << std::scientific << std::setprecision(2)
+                   << "   traveled " << p1_dist_traveled << " m, expected (v×dt) " << p1_expected_dist << "  r " << magnitude(p1.pos)
                    << "\n\t" << p2.short_name << " q " << std::setw(4) << std::fixed << std::setprecision(0) << p2_charge_percent << "%" << std::scientific << std::setprecision(2) << ", vel " << v2_mag << " m/s (" << std::fixed << (v2_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
-                   << "   dist traveled " << p2_dist_traveled << " m, expected (v×dt) " << p2_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p2_ratio << std::scientific << std::setprecision(2)
-                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " delta " << std::fixed
-                   << ((p1_tot_f_p / p1_tot_f) * 100) << "%" << std::scientific
-                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " delta " << std::fixed
-                   << ((p2_tot_f_p / p2_tot_f) * 100) << "%" << std::scientific
+                   << "   traveled " << p2_dist_traveled << " m, expected (v×dt) " << p2_expected_dist << "  r " << magnitude(p2.pos)
+                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << std::fixed << (((p1_tot_f_p - p1_tot_f) / p1_tot_f) * 100) << "%" << std::scientific
+                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << std::fixed << (((p2_tot_f_p - p2_tot_f) / p2_tot_f) * 100) << "%" << std::scientific
                    << "  E-force " << magnitude(e_force_vec)
-                   << "  Dip-dip " << magnitude(dipole_dipole_force_on_p2)
-                   << "\n\tDip-on-p2-from-p1-mc " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
+                   << "\n\tDip-dip " << magnitude(dipole_dipole_force_on_p2)
+                   << "  Dip-on-p2-from-p1-mc " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
                    << "  Dip-on-p1-from-p2-mc " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
-                   << "   " << p1.short_name << " Lorentz " << magnitude(p1_lorentz_force) << "  2 " << magnitude(p2_lorentz_force)
-                   << "   dt " << dt << "  steps: " << ctx->n_time_steps.load() << "\n";
+                   << "   " << p1.short_name << " Lorentz " << magnitude(p1_lorentz_force)
+                   << "   " << p2.short_name << " Lorentz " << magnitude(p2_lorentz_force)
+                   << "\n";
             writePhysicsDetailedLog(detail.str(), *ctx);
         }
         // Save values in previous
-        prev_total_force[p1.index][p2.index] = p1_tot_f;
-        prev_total_force[p2.index][p1.index] = p2_tot_f;
+        prev_total_force[idx1][idx2] = p1_tot_f;
+        prev_total_force[idx2][idx1] = p2_tot_f;
 
-        prev_position[p1.index] = p1.pos;
-        prev_position[p2.index] = p2.pos;
-        prev_sim_time[p1.index] = ctx->simulation_time;
-        prev_sim_time[p2.index] = ctx->simulation_time;
+        prev_position[idx1] = p1.pos;
+        prev_position[idx2] = p2.pos;
 
         if (p1_tot_f == 0.0 && p1.charge != 0 && p2.charge != 0)
         {
@@ -1053,24 +1045,13 @@ namespace
         p.pos = p.pos + dist;
         Vec3 actual_dist = p.pos - old_pos;
 
-        // Detect floating-point precision loss in position update
+        // Set a flag when position wasn't updated because lack of precision.  Causes: dt too small and or velocity too small.
         double expected_dist_len = magnitude(dist);
         double actual_dist_len = magnitude(actual_dist);
-        if (expected_dist_len > 1e-30 && actual_dist_len == 0.0)
+        p.precision_loss_prev_step = expected_dist_len > 1e-30 && actual_dist_len == 0.0;
+        if (p.precision_loss_prev_step)
         {
-            p.precision_loss = true; // Flag for interval logging
-
-            std::ostringstream precision_loss_log;
-            precision_loss_log << "PRECISION LOSS DETECTED: " << p.short_name
-                               << std::scientific << std::setprecision(2) << enable_plain_vec_format
-                               << "\n  Position len: " << magnitude(old_pos) << " m"
-                               << "\n  Expected dist: " << expected_dist_len << " m ⮕" << dist
-                               << "\n  Actual dist: " << actual_dist_len << " m"
-                               << "\n  Ratio (pos/disp): " << (magnitude(old_pos) / expected_dist_len)
-                               << "\n  Velocity: " << magnitude(p.vel) << " m/s ⮕" << p.vel
-                               << "\n  Timestep: " << dt << " s"
-                               << "\n  Steps: " << ctx.n_time_steps.load() << "\n";
-            writePhysicsDetailedLog(precision_loss_log.str(), ctx);
+            p.precision_loss_since_last_log = true; // Sticky flag - only cleared by interval logger
         }
 
         // Energy calculations and clamping
