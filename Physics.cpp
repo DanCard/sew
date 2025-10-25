@@ -112,9 +112,26 @@ namespace
         stream.flush();
     }
 
+    void triggerDebuggerBreak()
+    {
+#if defined(_MSC_VER)
+        __debugbreak();
+#elif defined(SIGTRAP)
+        std::raise(SIGTRAP);
+#else
+        std::raise(SIGABRT);
+#endif
+    }
+
     void writePhysicsDetailedLog(const std::string &text, SimulationContext &ctx)
     {
         ctx.num_detailed_file_logs += 1; // Exit after 10K invocations to avoid filling up disk, in Hud.cpp
+        if (ctx.num_detailed_file_logs > 10 * 1000)
+        {
+            std::cout << "10K lines written to detailed log.  Stopping.\n"
+                      << std::flush;
+            triggerDebuggerBreak();
+        }
         auto &stream = physicsDetailedLogStream();
         if (!stream.is_open())
             return;
@@ -172,19 +189,6 @@ namespace
         stream << line;
         stream.flush();
     }
-
-#if used
-    void triggerDebuggerBreak()
-    {
-#if defined(_MSC_VER)
-        __debugbreak();
-#elif defined(SIGTRAP)
-        std::raise(SIGTRAP);
-#else
-        std::raise(SIGABRT);
-#endif
-    }
-#endif
 
     void logEnergyClamp(SimulationContext &ctx,
                         const Particle &p,
@@ -403,6 +407,7 @@ namespace
         appendLines(log_count.str());
     }
 
+    // Log simulation summary
     void logSimSum(const SimulationContext &ctx, int current_log_interval_ms,
                    double total_ke, double total_pe, double total_energy, int n_logs)
     {
@@ -558,10 +563,17 @@ namespace
         double distance,
         const Vec3 &e_force_vec,
         const Vec3 &dipole_dipole_force_on_p2,
+        const Vec3 &dipole_force_on_p2_from_p1_moving_charge,
+        const Vec3 &dipole_force_on_p1_from_p2_moving_charge,
+        const Vec3 &B_total_from_p1_at_p2,
+        const Vec3 &B_total_from_p2_at_p1,
         SimulationContext *ctx)
     {
-        constexpr double FORCE_CHANGE_THRESHOLD = 2; // If greater than 200% force change then log
+        constexpr double FORCE_CHANGE_THRESHOLD = 1; // If greater than 100% force change then log
         constexpr double FEMTOMETER = 1e-15;         // meters
+
+        if (ctx->particles.size() > 8)
+            return;
 
         // Check distance < 1 femtometer
         bool should_log = distance < FEMTOMETER;
@@ -569,46 +581,115 @@ namespace
         // Check velocity > speed of light for both particles
         double v1_mag = magnitude(p1.vel);
         double v2_mag = magnitude(p2.vel);
-        should_log = v1_mag > SPEED_OF_LIGHT && distance < 1e-14 || should_log;
-        should_log = v2_mag > SPEED_OF_LIGHT && distance < 1e-14 || should_log;
+        should_log = ((v1_mag > SPEED_OF_LIGHT) && (distance < 1e-14)) || should_log;
+        should_log = ((v2_mag > SPEED_OF_LIGHT) && (distance < 1e-14)) || should_log;
 
-        // Check force change > 100% for both particles
-        // Note: We're checking accumulated forces, which includes contributions from all particles
-        Vec3 p1_current_total_force = p1.e_force + p1.dipole_dipole_force + p1.dipole_with_moving_charge_forces;
-        Vec3 p2_current_total_force = p2.e_force + p2.dipole_dipole_force + p2.dipole_with_moving_charge_forces;
-        double p1_tot_f_p = magnitude(p1.prev_total_force);
-        double p2_tot_f_p = magnitude(p2.prev_total_force);
-        p1.lorentz_force = p1.charge * cross(p1.vel, p1.B_field);
-        p2.lorentz_force = p2.charge * cross(p2.vel, p2.B_field);
-        double p1_tot_f = magnitude(p1.e_force + p1.dipole_dipole_force + p1.dipole_with_moving_charge_forces + p1.lorentz_force);
-        double p2_tot_f = magnitude(p2.e_force + p2.dipole_dipole_force + p2.dipole_with_moving_charge_forces + p2.lorentz_force);
+        // How force is used in calcPairForces():
+        // Copied below so that we use the forces correctly.
 
-        double prev_mag = magnitude(p1.prev_total_force);
-        double curr_mag = magnitude(p1_current_total_force);
-        double p1_force_change_ratio = p1_tot_f / p1_tot_f_p;
-        double p2_force_change_ratio = p2_tot_f / p2_tot_f_p;
-        should_log = p1_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
-        should_log = p2_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
+        // Use of p1.B_field incorrect.
+        //         p1.B_field += B_total_from_p2_at_p1;
+        //         p2.B_field += B_total_from_p1_at_p2;
 
-        if (!should_log)
-            return;
-        std::ostringstream detail;
-        detail << p1.short_name << "↔" << p2.short_name
-               << std::scientific << std::setprecision(2) << enable_plain_vec_format
-               << "  Distance: " << distance << " m (" << std::defaultfloat << std::setprecision(3)
-               << (distance * 1e15) << " fm)"
-               << std::scientific << std::setprecision(2)
-               << "\t" << p1.short_name << " vel " << v1_mag << " m/s (" << std::fixed << std::setprecision(2)
-               << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific << std::setprecision(2)
-               << "    " << p2.short_name << " vel " << v2_mag << " m/s (" << std::fixed
-               << std::setprecision(2) << (v2_mag / SPEED_OF_LIGHT) << "c)"
-               << std::scientific << std::setprecision(2)
-               << "  E-force : " << magnitude(e_force_vec)
-               << "  Dip-dip : " << magnitude(dipole_dipole_force_on_p2)
-               << "\n   " << p1.short_name << " t f: " << p1_tot_f << " prev: " << p1_tot_f_p << " delta " << std::fixed << ((p1_tot_f_p / p1_tot_f) * 100) << "%"
-               << "\n   " << p2.short_name << " t f: " << p2_tot_f << " prev: " << p2_tot_f_p << " delta " << std::fixed << ((p2_tot_f_p / p2_tot_f) * 100) << "%"
-               << "  steps: " << ctx->n_time_steps.load() << "\n";
-        writePhysicsDetailedLog(detail.str(), *ctx);
+        // Track force sources for visualization
+        // Vec3 force_on_p1 = e_force_vec * -1.0;
+        // Vec3 force_on_p2 = e_force_vec;
+
+        // p1.dipole_dipole_force -= dipole_dipole_force_on_p2;
+        // p2.dipole_dipole_force += dipole_dipole_force_on_p2;
+
+        // p1.dipole_with_moving_charge_forces += dipole_force_on_p1_from_p2_moving_charge;
+        // p2.dipole_with_moving_charge_forces -= dipole_force_on_p1_from_p2_moving_charge;
+
+        Vec3 p1_lorentz_force = p1.charge * cross(p1.vel, B_total_from_p2_at_p1);
+        Vec3 p2_lorentz_force = p2.charge * cross(p2.vel, B_total_from_p1_at_p2);
+        double p1_tot_f = magnitude((e_force_vec * -1.0) - dipole_dipole_force_on_p2 + dipole_force_on_p1_from_p2_moving_charge + p1_lorentz_force);
+        double p2_tot_f = magnitude((e_force_vec * +1.0) + dipole_dipole_force_on_p2 - dipole_force_on_p1_from_p2_moving_charge + p2_lorentz_force);
+        double p1_tot_f_p;
+        double p2_tot_f_p;
+        double p1_force_change_ratio;
+        double p2_force_change_ratio;
+
+        static double prev_total_force[8][8];
+        static Vec3 prev_position[8];
+        static double prev_sim_time[8] = {0.0};
+
+        if (ctx->n_time_steps > 0)
+        {
+            p1_tot_f_p = prev_total_force[p1.index][p2.index];
+            p2_tot_f_p = prev_total_force[p2.index][p1.index];
+
+            p1_force_change_ratio = p1_tot_f / p1_tot_f_p;
+            p2_force_change_ratio = p2_tot_f / p2_tot_f_p;
+
+            should_log = p1_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
+            should_log = p2_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
+        }
+
+        should_log = (should_log && (distance < 1e-13)) || ctx->n_time_steps == 0;
+        if (should_log)
+        {
+            // Calculate elapsed time and expected vs actual distance
+            double elapsed_time_p1 = ctx->simulation_time - prev_sim_time[p1.index];
+            double elapsed_time_p2 = ctx->simulation_time - prev_sim_time[p2.index];
+            double p1_dist_traveled = magnitude(p1.pos - prev_position[p1.index]);
+            double p2_dist_traveled = magnitude(p2.pos - prev_position[p2.index]);
+            double p1_expected_dist = v1_mag * elapsed_time_p1;
+            double p2_expected_dist = v2_mag * elapsed_time_p2;
+            double p1_ratio = (p1_expected_dist > 1e-40) ? (p1_dist_traveled / p1_expected_dist) : 0.0;
+            double p2_ratio = (p2_expected_dist > 1e-40) ? (p2_dist_traveled / p2_expected_dist) : 0.0;
+
+            std::ostringstream detail;
+            detail << p1.short_name << "↔" << p2.short_name
+                   << std::scientific << std::setprecision(2) << enable_plain_vec_format
+                   << "  Distance: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
+                   << "\n\t" << p1.short_name << " vel " << v1_mag << " m/s (" << std::fixed << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
+                   << " dt " << elapsed_time_p1 << " s"
+                   << "\n\t  dist traveled " << p1_dist_traveled << " m, expected (v×dt) " << p1_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p1_ratio << std::scientific << std::setprecision(2)
+                   << "\n\t" << p2.short_name << " vel " << v2_mag << " m/s (" << std::fixed << (v2_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
+                   << " dt " << elapsed_time_p2 << " s"
+                   << "\n\t  dist traveled " << p2_dist_traveled << " m, expected (v×dt) " << p2_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p2_ratio << std::scientific << std::setprecision(2)
+                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " delta " << std::fixed
+                   << ((p1_tot_f_p / p1_tot_f) * 100) << "%" << std::scientific
+                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " delta " << std::fixed
+                   << ((p2_tot_f_p / p2_tot_f) * 100) << "%" << std::scientific
+                   << "  E-force " << magnitude(e_force_vec)
+                   << "  Dip-dip " << magnitude(dipole_dipole_force_on_p2)
+                   << "\n\tDip-on-p2-from-p1-mc " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
+                   << "  Dip-on-p1-from-p2-mc " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
+                   << "   " << p1.short_name << " Lorentz " << magnitude(p1_lorentz_force) << "  2 " << magnitude(p2_lorentz_force)
+                   << "  steps: " << ctx->n_time_steps.load() << "\n";
+            writePhysicsDetailedLog(detail.str(), *ctx);
+        }
+        // Save values in previous
+        prev_total_force[p1.index][p2.index] = p1_tot_f;
+        prev_total_force[p2.index][p1.index] = p2_tot_f;
+
+        prev_position[p1.index] = p1.pos;
+        prev_position[p2.index] = p2.pos;
+        prev_sim_time[p1.index] = ctx->simulation_time;
+        prev_sim_time[p2.index] = ctx->simulation_time;
+
+        if (p1_tot_f == 0.0)
+        {
+            std::ostringstream zero_force_log;
+            zero_force_log << "ZERO TOTAL FORCE DETECTED for " << p1.short_name << "↔" << p2.short_name
+                           << std::scientific << std::setprecision(2) << enable_plain_vec_format
+                           << "\n  Total force magnitude: " << p1_tot_f
+                           << "\n  Force components:"
+                           << "\n    E-force on p1 (neg): " << magnitude(e_force_vec * -1.0) << " ⮕" << (e_force_vec * -1.0)
+                           << "\n    Dipole-dipole (neg): " << magnitude(dipole_dipole_force_on_p2) << " ⮕" << (-1.0 * dipole_dipole_force_on_p2)
+                           << "\n    Dipole from p2 moving charge: " << magnitude(dipole_force_on_p1_from_p2_moving_charge) << " ⮕" << dipole_force_on_p1_from_p2_moving_charge
+                           << "\n    Lorentz force: " << magnitude(p1_lorentz_force) << " ⮕" << p1_lorentz_force
+                           << "\n  Particle separation: " << distance << " m"
+                           << "\n  p1 vel: " << magnitude(p1.vel) << " ⮕" << p1.vel
+                           << "\n  p2 vel: " << magnitude(p2.vel) << " ⮕" << p2.vel
+                           << "\n  B-field at p1 from p2: " << magnitude(B_total_from_p2_at_p1) << " ⮕" << B_total_from_p2_at_p1
+                           << "\n  steps: " << ctx->n_time_steps.load() << "\n";
+            writePhysicsDetailedLog(zero_force_log.str(), *ctx);
+            std::cout << zero_force_log.str() << std::flush;
+            triggerDebuggerBreak();
+        }
     }
 
     /*
@@ -860,9 +941,12 @@ namespace
 #endif
 
         // Check for anomalies and log details if detected (skip on first timestep)
-        if (ctx->n_time_steps > 0 && dist_magnitude_safe < 1e-13)
         {
-            maybeLogPairDetails(p1, p2, dist_magnitude_safe, e_force_vec, dipole_dipole_force_on_p2, ctx);
+            maybeLogPairDetails(p1, p2, dist_magnitude_safe, e_force_vec, dipole_dipole_force_on_p2,
+                                dipole_force_on_p2_from_p1_moving_charge,
+                                dipole_force_on_p1_from_p2_moving_charge,
+                                B_total_from_p1_at_p2, B_total_from_p2_at_p1,
+                                ctx);
         }
 
         return dist_magnitude_sq;
