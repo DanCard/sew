@@ -128,7 +128,7 @@ namespace
         ctx.num_detailed_file_logs += 1; // Exit after 10K invocations to avoid filling up disk, in Hud.cpp
         if (ctx.num_detailed_file_logs > 10 * 1000)
         {
-            std::cout << "10K lines written to detailed log.  Stopping.\n"
+            std::cout << "\n10K lines written to detailed log.  Stopping.\n\n"
                       << std::flush;
             triggerDebuggerBreak();
         }
@@ -626,29 +626,29 @@ namespace
             should_log = p2_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
         }
 
-        should_log = (should_log && (distance < 1e-13)) || ctx->n_time_steps == 0;
+        should_log = should_log && distance < 5e-14;
         if (should_log)
         {
             // Calculate elapsed time and expected vs actual distance
-            double elapsed_time_p1 = ctx->simulation_time - prev_sim_time[p1.index];
-            double elapsed_time_p2 = ctx->simulation_time - prev_sim_time[p2.index];
             double p1_dist_traveled = magnitude(p1.pos - prev_position[p1.index]);
             double p2_dist_traveled = magnitude(p2.pos - prev_position[p2.index]);
-            double p1_expected_dist = v1_mag * elapsed_time_p1;
-            double p2_expected_dist = v2_mag * elapsed_time_p2;
+            double dt = ctx->time_step_duration;
+            double p1_expected_dist = v1_mag * dt;
+            double p2_expected_dist = v2_mag * dt;
             double p1_ratio = (p1_expected_dist > 1e-40) ? (p1_dist_traveled / p1_expected_dist) : 0.0;
             double p2_ratio = (p2_expected_dist > 1e-40) ? (p2_dist_traveled / p2_expected_dist) : 0.0;
+
+            float p1_charge_percent = (p1.charge / E_CHARGE) * 100.0f;
+            float p2_charge_percent = (p2.charge / E_CHARGE) * 100.0f;
 
             std::ostringstream detail;
             detail << p1.short_name << "↔" << p2.short_name
                    << std::scientific << std::setprecision(2) << enable_plain_vec_format
                    << "  Distance: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
-                   << "\n\t" << p1.short_name << " vel " << v1_mag << " m/s (" << std::fixed << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
-                   << " dt " << elapsed_time_p1 << " s"
-                   << "\n\t  dist traveled " << p1_dist_traveled << " m, expected (v×dt) " << p1_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p1_ratio << std::scientific << std::setprecision(2)
-                   << "\n\t" << p2.short_name << " vel " << v2_mag << " m/s (" << std::fixed << (v2_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
-                   << " dt " << elapsed_time_p2 << " s"
-                   << "\n\t  dist traveled " << p2_dist_traveled << " m, expected (v×dt) " << p2_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p2_ratio << std::scientific << std::setprecision(2)
+                   << "\n\t" << p1.short_name << " q=" << p1.charge << " C (" << std::fixed << std::setprecision(0) << p1_charge_percent << "%)" << std::scientific << std::setprecision(2) << ", vel " << v1_mag << " m/s (" << std::fixed << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
+                   << "   dist traveled " << p1_dist_traveled << " m, expected (v×dt) " << p1_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p1_ratio << std::scientific << std::setprecision(2)
+                   << "\n\t" << p2.short_name << " q=" << p2.charge << " C (" << std::fixed << std::setprecision(0) << p2_charge_percent << "%)" << std::scientific << std::setprecision(2) << ", vel " << v2_mag << " m/s (" << std::fixed << (v2_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
+                   << "   dist traveled " << p2_dist_traveled << " m, expected (v×dt) " << p2_expected_dist << " m, ratio " << std::fixed << std::setprecision(3) << p2_ratio << std::scientific << std::setprecision(2)
                    << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " delta " << std::fixed
                    << ((p1_tot_f_p / p1_tot_f) * 100) << "%" << std::scientific
                    << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " delta " << std::fixed
@@ -658,7 +658,7 @@ namespace
                    << "\n\tDip-on-p2-from-p1-mc " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
                    << "  Dip-on-p1-from-p2-mc " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
                    << "   " << p1.short_name << " Lorentz " << magnitude(p1_lorentz_force) << "  2 " << magnitude(p2_lorentz_force)
-                   << "  steps: " << ctx->n_time_steps.load() << "\n";
+                   << "   dt " << dt << "  steps: " << ctx->n_time_steps.load() << "\n";
             writePhysicsDetailedLog(detail.str(), *ctx);
         }
         // Save values in previous
@@ -670,12 +670,17 @@ namespace
         prev_sim_time[p1.index] = ctx->simulation_time;
         prev_sim_time[p2.index] = ctx->simulation_time;
 
-        if (p1_tot_f == 0.0)
+        if (p1_tot_f == 0.0 && p1.charge != 0 && p2.charge != 0)
         {
+            float p1_charge_percent = (p1.charge / E_CHARGE) * 100.0f;
+            float p2_charge_percent = (p2.charge / E_CHARGE) * 100.0f;
+
             std::ostringstream zero_force_log;
             zero_force_log << "ZERO TOTAL FORCE DETECTED for " << p1.short_name << "↔" << p2.short_name
                            << std::scientific << std::setprecision(2) << enable_plain_vec_format
                            << "\n  Total force magnitude: " << p1_tot_f
+                           << "\n  Particle charges: " << p1.short_name << " q=" << p1.charge << " C (" << std::fixed << std::setprecision(0) << p1_charge_percent << "%)" << std::scientific << std::setprecision(2)
+                           << ", " << p2.short_name << " q=" << p2.charge << " C (" << std::fixed << std::setprecision(0) << p2_charge_percent << "%)" << std::scientific << std::setprecision(2)
                            << "\n  Force components:"
                            << "\n    E-force on p1 (neg): " << magnitude(e_force_vec * -1.0) << " ⮕" << (e_force_vec * -1.0)
                            << "\n    Dipole-dipole (neg): " << magnitude(dipole_dipole_force_on_p2) << " ⮕" << (-1.0 * dipole_dipole_force_on_p2)
