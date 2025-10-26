@@ -20,6 +20,7 @@
 #include "RenderLoop.h"
 #include "InteractorStyle.h"
 #include "SaveWindowGeometry.h"
+#include "Screenshot.h"
 
 // Global context instance definition
 SimulationContext g_ctx;
@@ -80,8 +81,10 @@ int main(int argc, char *argv[])
 
     vtkNew<vtkTimerLog> timer_log;
     g_ctx.renderer = renderer;
+    g_ctx.render_window = renWin.Get();
     g_ctx.timer_log = timer_log;
     g_ctx.last_fps_update_time = std::chrono::steady_clock::now();
+    g_ctx.last_screenshot_time = std::chrono::steady_clock::now();
 
     vtkNew<vtkCallbackCommand> timerCallback;
     timerCallback->SetClientData(&g_ctx);
@@ -91,6 +94,9 @@ int main(int argc, char *argv[])
 
     interactor->Initialize();
     interactor->Start();
+
+    // Save final screenshot before exit
+    saveScreenshot(renWin.Get(), "final");
 
     saveWindowGeometry(renWin.Get());
 

@@ -576,7 +576,7 @@ void SetupCamera(vtkRenderer *renderer, SimulationContext &ctx)
     renderer->ResetCamera();
 
     // Nudge the camera closer for a tighter initial framing.
-    constexpr double INITIAL_CAMERA_DOLLY = 32; // < 1.0 zooms out, > 1 zooms in.
+    constexpr double INITIAL_CAMERA_DOLLY = 80; // < 1.0 zooms out, > 1 zooms in.
     vtkCamera *camera = renderer->GetActiveCamera();
     if (camera)
     {

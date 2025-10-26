@@ -126,17 +126,21 @@ namespace
     void writePhysicsDetailedLog(const std::string &text, SimulationContext &ctx)
     {
         ctx.num_detailed_file_logs += 1; // Exit after 10K invocations to avoid filling up disk, in Hud.cpp
-        if (ctx.num_detailed_file_logs > 50 * 1000)
-        {
-            std::cout << "\n50K lines written to detailed log.  Stopping.\n\n"
-                      << std::flush;
-            triggerDebuggerBreak();
-        }
         auto &stream = physicsDetailedLogStream();
         if (!stream.is_open())
             return;
         stream << text;
         stream.flush();
+        if (ctx.num_detailed_file_logs > 50 * 1000)
+        {
+            std::cout << "\n"
+                      << text;
+            std::cout << "\n50K lines written to detailed log.  Requesting error screenshot and stopping.\n\n"
+                      << std::flush;
+            ctx.should_save_error_screenshot = true;
+            ctx.run_physics_calc_thread = false;
+            return;
+        }
     }
 
     const std::filesystem::path &particleLogBaseDir()
@@ -212,9 +216,12 @@ namespace
             << " r " << magnitude(p.pos)
             << " pos" << p.pos
             << std::fixed
-            << " steps " << ctx.n_time_steps.load()
+            << " steps " << ctx.n_time_steps << "  Requesting error screenshot and exiting because of clamping."
             << "\n";
         writePhysicsDetailedLog(oss.str(), ctx);
+        cout << oss.str();
+        ctx.should_save_error_screenshot = true;
+        ctx.run_physics_calc_thread = false;
     }
 
     // ============================================================================
@@ -715,13 +722,13 @@ namespace
                    << "  dis " << dist
                    << " ⚡" << setw(7) << fixed << p1_q_perc << "  v " << setw(5) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
                    << " ⚡" << setw(7) << fixed << p2_q_perc << "  v " << setw(5) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific
-                   << "  " << p1.short_name << " 💪 " << p1_tot_f << scientific << "  Δ ∠ " << fixed << p1_angle_change_deg << " °  ∠ " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
-                   << "  " << p2.short_name << " 💪 " << p2_tot_f << scientific << "  Δ ∠ " << fixed << p2_angle_change_deg << " °  ∠ " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
+                   << "  " << p1.short_name << " 💪 " << p1_tot_f << scientific << "  Δ ∠ " << fixed << setw(5) << p1_angle_change_deg << " °  ∠ " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
+                   << "  " << p2.short_name << " 💪 " << p2_tot_f << scientific << "  Δ ∠ " << fixed << setw(5) << p2_angle_change_deg << " °  ∠ " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
                    << "  E " << magnitude(e_force_vec)
                    << "  Dd " << magnitude(dipole_dipole_force_on_p2)
                    << "  D mov " << magnitude(dipole_force_on_p2_from_p1_moving_charge) << " " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
                    << "  Lor " << magnitude(p1_lorentz_force) << " " << magnitude(p2_lorentz_force)
-                   << "   dt " << dt << "  " << ctx->n_time_steps
+                   << "   dt " << dt << "  " << setw(11) << ctx->n_time_steps
 
                    << "\n";
             writePhysicsDetailedLog(detail.str(), *ctx);
@@ -1040,9 +1047,12 @@ namespace
                     << "\n lorentz_force " << magnitude(lorentz_force) << " ⮕" << lorentz_force
                     << "\n ratio " << ratio
                     << "\n sim_time " << ctx.simulation_time
-                    << " steps " << ctx.n_time_steps.load() << "\n";
+                    << " steps " << ctx.n_time_steps.load()
+                    << "\n  Requesting error screenshot and exiting.\n";
                 std::cout << oss.str();
-                triggerDebuggerBreak();
+                ctx.should_save_error_screenshot = true;
+                ctx.run_physics_calc_thread = false;
+                return;
             }
         }
 #endif

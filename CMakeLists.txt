@@ -24,6 +24,7 @@ add_executable(AtomSimulation
   RenderLoop.cpp
   ActorFactory.cpp
   SaveWindowGeometry.cpp
+  Screenshot.cpp
 )
 
 # Modern VTK linking

@@ -14,6 +14,7 @@
 class vtkActor;
 class vtkLODActor;
 class vtkRenderer;
+class vtkRenderWindow;
 class vtkTextActor;
 class vtkTimerLog;
 class vtkTransform;
@@ -123,10 +124,12 @@ struct SimulationContext
     std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
     std::atomic<bool> log_vector_details_to_console{false};
     std::atomic<bool> show_source_force_arrows{false};
+    std::atomic<bool> should_save_error_screenshot{false}; // Set by physics thread when hitting error condition
     double sum_of_proton_charges; // Equals: num_electrons * E_CHARGE;
 
     // VTK UI state
     vtkRenderer *renderer = nullptr;
+    vtkRenderWindow *render_window = nullptr;
     vtkTextActor *fps_actor = nullptr;
     vtkTextActor *dt_actor = nullptr;
     vtkTextActor *steps_actor = nullptr;
@@ -139,6 +142,7 @@ struct SimulationContext
     Vec3 initial_camera_view_up{0.0, 1.0, 0.0};
     std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::time_point{};
     std::chrono::steady_clock::time_point last_fps_update_time;
+    std::chrono::steady_clock::time_point last_screenshot_time;
     int frame_count = 0;
 
     // Camera orbit animation state

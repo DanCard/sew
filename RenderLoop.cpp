@@ -2,6 +2,7 @@
 #include "Physics.h"
 #include "Constants.h"
 #include "Hud.h"
+#include "Screenshot.h"
 
 #include <vtkObject.h>
 #include <vtkTimerLog.h>
@@ -10,8 +11,50 @@
 
 #include <chrono>
 #include <algorithm>
+#include <iostream>
+#include <iomanip>
+#include <cstdlib>
 
 #include "Rendering.h"
+
+void handlePeriodicScreenshot(SimulationContext *ctx)
+{
+    constexpr int SCREENSHOT_INTERVAL_SECONDS = 10;
+
+    auto now = std::chrono::steady_clock::now();
+    auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - ctx->last_screenshot_time).count();
+
+    if (elapsed >= SCREENSHOT_INTERVAL_SECONDS)
+    {
+        if (ctx->render_window)
+        {
+            auto frame_start = std::chrono::steady_clock::now();
+            saveScreenshot(ctx->render_window, "interval");
+            auto frame_end = std::chrono::steady_clock::now();
+
+            auto frame_impact_ms = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
+            std::cout << "Screenshot frame impact: " << std::fixed << std::setprecision(2)
+                      << frame_impact_ms << "ms (render loop blocked)" << std::endl;
+
+            ctx->last_screenshot_time = now;
+        }
+    }
+}
+
+void handleErrorScreenshot(SimulationContext *ctx)
+{
+    if (ctx->should_save_error_screenshot.load())
+    {
+        if (ctx->render_window)
+        {
+            std::cout << "\nPhysics thread requested error screenshot. Saving now..." << std::endl;
+            saveScreenshot(ctx->render_window, "error");
+            std::cout << "Error screenshot saved. Exiting application." << std::endl;
+        }
+        // Exit the application
+        std::exit(1);
+    }
+}
 
 void handlePeriodicLogging(SimulationContext *ctx)
 {
@@ -72,10 +115,15 @@ void handlePeriodicLogging(SimulationContext *ctx)
 void vtkTimerCallback(vtkObject *, unsigned long, void *client_data, void *)
 {
     auto *ctx = static_cast<SimulationContext *>(client_data);
+
+    // Check for error screenshot request first (high priority)
+    handleErrorScreenshot(ctx);
+
     ctx->timer_log->StartTimer();
     updateParticleActors(ctx);
     UpdateCameraOrbit(ctx->renderer, *ctx);
     updateUI(ctx);
     ctx->renderer->GetRenderWindow()->Render();
     handlePeriodicLogging(ctx);
+    handlePeriodicScreenshot(ctx);
 }
