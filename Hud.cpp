@@ -92,20 +92,20 @@ void updateUI(SimulationContext *ctx)
     long steps = ctx->time_steps_this_frame.exchange(0);
     ctx->steps_actor->SetInput(("Steps/Frame: " + std::to_string(steps)).c_str());
 
-    static long prev_mag_logs = 0;
-    long mag_logs = ctx->num_detailed_file_logs - prev_mag_logs;
-    prev_mag_logs = ctx->num_detailed_file_logs;
+    static long prev_detailed_file_logs = 0;
+    long num_detailed_file_logs = ctx->num_detailed_file_logs - prev_detailed_file_logs;
+    prev_detailed_file_logs = ctx->num_detailed_file_logs;
 
-    constexpr long MAX_DETAILED_LOGS = 10000;
-    if (ctx->num_detailed_file_logs > MAX_DETAILED_LOGS)
-    {
-        ctx->run_physics_calc_thread = false;
-        throw std::runtime_error("Exceeded 10k detailed logs; exiting simulation.");
-    }
+    // constexpr long MAX_DETAILED_LOGS = 10000;
+    // if (ctx->num_detailed_file_logs > MAX_DETAILED_LOGS)
+    // {
+    //     ctx->run_physics_calc_thread = false;
+    //     throw std::runtime_error("Exceeded 10k detailed logs; exiting simulation.");
+    // }
 
     if (ctx->perf_actor)
     {
-        ctx->perf_actor->SetInput(("Mag Logs/Frame: " + std::to_string(mag_logs)).c_str());
+        ctx->perf_actor->SetInput(("Num detailed logs: " + std::to_string(num_detailed_file_logs)).c_str());
     }
 
     std::string dyn_log_status = ctx->dynamic_logging_enabled ? "ON" : "OFF";
@@ -113,9 +113,9 @@ void updateUI(SimulationContext *ctx)
     std::string prox_slowdown_status = ctx->proximity_slowdown_enabled ? "ON" : "OFF";
     std::string controls_text =
         "Controls: P, G, Z, S(separate), O(orbit), L(DynLog:" + dyn_log_status + "), D(Vec:" + vec_detail_status + "), X(ProxSlow:" + prox_slowdown_status + "), Up/Down(dt), '['/']'(LogInt)\n"
-        "\n"
-        "Force Arrows: Total (white), Electric (lime green), Dipole+Moving-charge (yellow), Dipole-only (pink), Lorentz (red)\n"
-        "              Electron-force (orange), Proton-force (blue)";
+                                                                                                                                                             "\n"
+                                                                                                                                                             "Force Arrows: Total (white), Electric (lime green), Dipole+Moving-charge (yellow), Dipole-only (pink), Lorentz (red)\n"
+                                                                                                                                                             "              Electron-force (orange), Proton-force (blue)";
     ctx->controls_actor->SetInput(controls_text.c_str());
 
     ctx->timer_log->StopTimer();
