@@ -34,7 +34,7 @@ struct Particle
     std::string type_str;
     std::string short_name; // Example: E5
     Vec3 pos{0, 0, 0};
-    Vec3 pos_prev{0, 0, 0};
+    Vec3 prev_pos{0, 0, 0};
     Vec3 vel{0, 0, 0};
     Vec3 total_force{0, 0, 0};
     Vec3 e_force{0, 0, 0};              // Electric force.

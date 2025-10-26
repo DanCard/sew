@@ -1040,10 +1040,10 @@ namespace
         Vec3 accel = p.total_force / p.mass;
         p.vel = p.vel + accel * dt;
 
-        Vec3 old_pos = p.pos;
+        p.prev_pos = p.pos;
         Vec3 dist = p.vel * dt;
         p.pos = p.pos + dist;
-        Vec3 actual_dist = p.pos - old_pos;
+        Vec3 actual_dist = p.pos - p.prev_pos;
 
         // Set a flag when position wasn't updated because lack of precision.  Causes: dt too small and or velocity too small.
         double expected_dist_len = magnitude(dist);
