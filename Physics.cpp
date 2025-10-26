@@ -569,7 +569,7 @@ namespace
     void maybeLogPairDetails(
         Particle &p1,
         Particle &p2,
-        double distance,
+        double dist,
         const Vec3 &e_force_vec,
         const Vec3 &dipole_dipole_force_on_p2,
         const Vec3 &dipole_force_on_p2_from_p1_moving_charge,
@@ -588,7 +588,7 @@ namespace
         int idx2 = p2.index;
 
         // Check distance < 1 femtometer
-        bool should_log = distance < FEMTOMETER;
+        bool should_log = dist < FEMTOMETER;
 
         // Check velocity > speed of light for both particles
         double v1_mag = magnitude(p1.vel);
@@ -689,7 +689,7 @@ namespace
             }
         }
 
-        should_log = should_log && distance < 1e-14;
+        should_log = should_log && dist < 1e-14;
         if (should_log)
         {
             // Calculate elapsed time and expected vs actual distance
@@ -712,21 +712,21 @@ namespace
             detail.imbue(std::locale("")); // Enable thousands separator for readability
             detail << p1.short_name << "↔" << p2.short_name
                    << scientific << setprecision(2) << enable_plain_vec_format
-                   << "  Dist: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
-                   << "\t" << " q " << setw(7) << fixed << p1_charge_perc << "%" << "  vel " << setw(5) << (v1_mag / C) << "c" << scientific << setw(8) << "   trav " << p1_dist_trav
-                   << "   ℏ " << fixed << setw(3) << setprecision(0) << p1_planck << (p1_planck > PLANCK_THRESHOLD ? "⚠" : " ") << setprecision(2)
-                   << "\t" << " q " << setw(7) << fixed << p2_charge_perc << "%" << "  vel " << setw(5) << (v2_mag / C) << "c" << scientific << setw(8) << "   trav " << p2_dist_trav
-                   << "   ℏ " << fixed << setw(3) << setprecision(0) << p2_planck << (p2_planck > PLANCK_THRESHOLD ? "⚠" : " ")
-                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << fixed << p1_force_change << "%" << std::scientific
-                   << " Δdir " << fixed << p1_angle_change_deg << "°" << setprecision(2)
-                   << " f·r " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
-                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << fixed << p2_force_change << "%" << std::scientific
-                   << " Δdir " << fixed << p2_angle_change_deg << "°" << setprecision(2)
-                   << " f·r " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
-                   << "  E-force " << magnitude(e_force_vec)
-                   << "\n\tDip-dip " << magnitude(dipole_dipole_force_on_p2)
-                   << "  Dip-on-p2-from-p1-mov " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
-                   << "  Dip-on-p1-from-p2-mov " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
+                   << "  dis " << dist
+                   << "  " << " q" << setw(7) << fixed << p1_charge_perc << "%" << "  v " << setw(5) << (v1_mag / C) << " c" << scientific << setw(8)
+                   << " tra " << p1_dist_trav << "   ℏ " << fixed << setw(6) << p1_planck
+                   << "  " << " q" << setw(7) << fixed << p2_charge_perc << "%" << "  v " << setw(5) << (v2_mag / C) << " c" << scientific << setw(8)
+                   << " tra " << p2_dist_trav << "   ℏ " << fixed << setw(6) << p2_planck
+                   << "  " << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << fixed << p1_force_change << "%" << std::scientific
+                   << "  Δdir " << fixed << p1_angle_change_deg << "°"
+                   << "  f·r " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
+                   << "  " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << fixed << p2_force_change << "%" << std::scientific
+                   << "  Δdir " << fixed << p2_angle_change_deg << "°"
+                   << "  f·r " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
+                   << "  E-for " << magnitude(e_force_vec)
+                   << "  D-d " << magnitude(dipole_dipole_force_on_p2)
+                   << "  D-on-p2-from-p1-mov " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
+                   << "  D-on-p1-from-p2-mov " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
                    << "  Lor " << magnitude(p1_lorentz_force) << "  " << magnitude(p2_lorentz_force)
                    << "   dt " << dt << "  steps: " << ctx->n_time_steps
 
