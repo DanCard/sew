@@ -162,7 +162,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         Particle &p = ctx.particles.back();
         p.index = i + index;
         p.type = type;
-        p.type_str = (type == ELECTRON) ? "E" : "P";
+        p.type_str = (type == ELECTRON) ? "E" : "p";
         p.short_name = p.type_str + std::to_string(p.index);
         p.mass = (type == ELECTRON) ? M_ELECTRON : M_PROTON;
         p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;

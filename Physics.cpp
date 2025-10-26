@@ -384,7 +384,7 @@ namespace
 
         // Energy highlight marker
         std::ostringstream highlight;
-        highlight << (idx == prev_highest_energy_idx ? "⚡" : "  ");
+        highlight << (idx == prev_highest_energy_idx ? " 🚀 " : "   ");
         appendLines(highlight.str());
 
         // Nearest neighbor info
@@ -428,7 +428,7 @@ namespace
                 << "  dt " << ctx.time_step_duration.load()
                 << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
                 << "   n" << std::setw(5) << n_logs
-                << "  steps " << delta_steps
+                << "  ▄▆█ " << total_steps << " Δ " << delta_steps
                 << "  detailed logs " << (ctx.num_detailed_file_logs - prev_detailed_logs);
 
         if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
@@ -591,16 +591,16 @@ namespace
         bool should_log = dist < FEMTOMETER;
 
         // Check velocity > speed of light for both particles
-        double v1_mag = magnitude(p1.vel);
-        double v2_mag = magnitude(p2.vel);
-        should_log = (v1_mag > C * 100) || should_log;
-        should_log = (v2_mag > C * 100) || should_log;
+        double v1_len = magnitude(p1.vel);
+        double v2_len = magnitude(p2.vel);
+        should_log = (v1_len > C * 100) || should_log;
+        should_log = (v2_len > C * 100) || should_log;
 
         // Calculate Planck energy level (mvr / ℏ) for both particles
         double p1_pos_len = magnitude(p1.pos);
         double p2_pos_len = magnitude(p2.pos);
-        double p1_mvr = p1.mass * v1_mag * p1_pos_len;
-        double p2_mvr = p2.mass * v2_mag * p2_pos_len;
+        double p1_mvr = p1.mass * v1_len * p1_pos_len;
+        double p2_mvr = p2.mass * v2_len * p2_pos_len;
         float p1_planck = static_cast<float>((p1_mvr / PLANK) * 100.0);
         float p2_planck = static_cast<float>((p2_mvr / PLANK) * 100.0);
 
@@ -697,8 +697,8 @@ namespace
             double p2_dist_trav = magnitude(p2.pos - p2.prev_pos);
             double dt = ctx->time_step_duration;
 
-            float p1_charge_perc = (p1.charge / E_CHARGE) * 100.0f;
-            float p2_charge_perc = (p2.charge / E_CHARGE) * 100.0f;
+            float p1_q_perc = (p1.charge / E_CHARGE) * 100.0f;
+            float p2_q_perc = (p2.charge / E_CHARGE) * 100.0f;
 
             // Calculate force direction relative to position (radial vs tangential)
             // Positive = repulsive/outward, Negative = attractive/inward, ~0 = tangential
@@ -713,22 +713,15 @@ namespace
             detail << p1.short_name << "↔" << p2.short_name
                    << scientific << setprecision(2) << enable_plain_vec_format
                    << "  dis " << dist
-                   << "  " << " q" << setw(7) << fixed << p1_charge_perc << "%" << "  v " << setw(5) << (v1_mag / C) << " c" << scientific << setw(8)
-                   << " tra " << p1_dist_trav << "   ℏ " << fixed << setw(6) << p1_planck
-                   << "  " << " q" << setw(7) << fixed << p2_charge_perc << "%" << "  v " << setw(5) << (v2_mag / C) << " c" << scientific << setw(8)
-                   << " tra " << p2_dist_trav << "   ℏ " << fixed << setw(6) << p2_planck
-                   << "  " << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << fixed << p1_force_change << "%" << std::scientific
-                   << "  Δdir " << fixed << p1_angle_change_deg << "°"
-                   << "  f·r " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
-                   << "  " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << fixed << p2_force_change << "%" << std::scientific
-                   << "  Δdir " << fixed << p2_angle_change_deg << "°"
-                   << "  f·r " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
-                   << "  E-for " << magnitude(e_force_vec)
-                   << "  D-d " << magnitude(dipole_dipole_force_on_p2)
-                   << "  D-on-p2-from-p1-mov " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
-                   << "  D-on-p1-from-p2-mov " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
-                   << "  Lor " << magnitude(p1_lorentz_force) << "  " << magnitude(p2_lorentz_force)
-                   << "   dt " << dt << "  steps: " << ctx->n_time_steps
+                   << " ⚡" << setw(7) << fixed << p1_q_perc << "  v " << setw(5) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
+                   << " ⚡" << setw(7) << fixed << p2_q_perc << "  v " << setw(5) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific
+                   << "  " << p1.short_name << " 💪 " << p1_tot_f << scientific << "  Δ ∠ " << fixed << p1_angle_change_deg << " °  ∠ " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
+                   << "  " << p2.short_name << " 💪 " << p2_tot_f << scientific << "  Δ ∠ " << fixed << p2_angle_change_deg << " °  ∠ " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
+                   << "  E " << magnitude(e_force_vec)
+                   << "  Dd " << magnitude(dipole_dipole_force_on_p2)
+                   << "  D mov " << magnitude(dipole_force_on_p2_from_p1_moving_charge) << " " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
+                   << "  Lor " << magnitude(p1_lorentz_force) << " " << magnitude(p2_lorentz_force)
+                   << "   dt " << dt << "  " << ctx->n_time_steps
 
                    << "\n";
             writePhysicsDetailedLog(detail.str(), *ctx);
