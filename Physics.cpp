@@ -270,7 +270,7 @@ namespace
         };
 
         // Log total force and its angle
-        double total_force_len = append_force_entry("tot", p.total_force);
+        double total_force_len = append_force_entry("💪", p.total_force);
 
         if (total_force_len > 1e-24)
         {

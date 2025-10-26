@@ -17,6 +17,8 @@ class vtkRenderer;
 class vtkRenderWindow;
 class vtkTextActor;
 class vtkTimerLog;
+class IOManager;
+
 class vtkTransform;
 
 #include "Constants.h"
@@ -123,6 +125,7 @@ struct SimulationContext
     std::atomic<bool> proximity_slowdown_enabled{false}; // Enable/disable proximity-based timestep adjustment
     std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
     std::atomic<bool> log_vector_details_to_console{false};
+    std::atomic<int> current_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
     std::atomic<bool> show_source_force_arrows{false};
     std::atomic<bool> should_save_error_screenshot{false}; // Set by physics thread when hitting error condition
     double sum_of_proton_charges; // Equals: num_electrons * E_CHARGE;
@@ -136,6 +139,11 @@ struct SimulationContext
     vtkTextActor *controls_actor = nullptr;
     vtkTextActor *perf_actor = nullptr;
     vtkTimerLog *timer_log = nullptr;
+    IOManager *io_manager = nullptr;
+
+    // Screenshot session
+    std::string screenshot_session_dir;
+    std::atomic<int> screenshot_counter{0};
     bool has_initial_camera_pose = false;
     Vec3 initial_camera_position{0.0, 0.0, 0.0};
     Vec3 initial_camera_focal_point{0.0, 0.0, 0.0};

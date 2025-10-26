@@ -3,11 +3,15 @@
 #include "Constants.h"
 #include "Hud.h"
 #include "Screenshot.h"
+#include "IOManager.h"
 
 #include <vtkObject.h>
 #include <vtkTimerLog.h>
 #include <vtkRenderer.h>
 #include <vtkRenderWindow.h>
+#include <vtkWindowToImageFilter.h>
+#include <vtkImageData.h>
+#include <vtkNew.h>
 
 #include <chrono>
 #include <algorithm>
@@ -26,16 +30,21 @@ void handlePeriodicScreenshot(SimulationContext *ctx)
 
     if (elapsed >= SCREENSHOT_INTERVAL_SECONDS)
     {
-        if (ctx->render_window)
+        if (ctx->render_window && ctx->io_manager)
         {
-            auto frame_start = std::chrono::steady_clock::now();
-            saveScreenshot(ctx->render_window, "interval");
-            auto frame_end = std::chrono::steady_clock::now();
+            vtkNew<vtkWindowToImageFilter> windowToImageFilter;
+            windowToImageFilter->SetInput(ctx->render_window);
+            windowToImageFilter->SetScale(1);
+            windowToImageFilter->SetInputBufferTypeToRGB();
+            windowToImageFilter->ReadFrontBufferOff();
+            windowToImageFilter->Update();
 
-            auto frame_impact_ms = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
-            std::cout << "Screenshot frame impact: " << std::fixed << std::setprecision(2)
-                      << frame_impact_ms << "ms (render loop blocked)" << std::endl;
+            // The output of the filter is transient. We must make a deep copy
+            // before passing it to the other thread.
+            vtkNew<vtkImageData> imageData;
+            imageData->DeepCopy(windowToImageFilter->GetOutput());
 
+            ctx->io_manager->request_periodic_screenshot(imageData.Get());
             ctx->last_screenshot_time = now;
         }
     }
@@ -48,7 +57,7 @@ void handleErrorScreenshot(SimulationContext *ctx)
         if (ctx->render_window)
         {
             std::cout << "\nPhysics thread requested error screenshot. Saving now..." << std::endl;
-            saveScreenshot(ctx->render_window, "error");
+            saveScreenshot(ctx->render_window, *ctx);
             std::cout << "Error screenshot saved. Exiting application." << std::endl;
         }
         // Exit the application
@@ -105,9 +114,11 @@ void handlePeriodicLogging(SimulationContext *ctx)
         }
     }
 
+    ctx->current_log_interval_ms = static_cast<int>(current_log_interval_ms);
+
     if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_periodic_log_time).count() >= current_log_interval_ms)
     {
-        logParticleState(*ctx, static_cast<int>(current_log_interval_ms));
+        ctx->io_manager->request_periodic_logging();
         last_periodic_log_time = now;
     }
 }

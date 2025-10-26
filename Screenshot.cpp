@@ -2,6 +2,7 @@
 
 #include <vtkRenderWindow.h>
 #include <vtkWindowToImageFilter.h>
+#include <vtkImageData.h>
 #include <vtkPNGWriter.h>
 #include <vtkNew.h>
 
@@ -11,6 +12,8 @@
 #include <chrono>
 #include <ctime>
 
+#include "Types.h"
+
 #if defined(_WIN32)
 #include <direct.h>
 #define mkdir_cross_platform(path) _mkdir(path)
@@ -19,7 +22,17 @@
 #define mkdir_cross_platform(path) mkdir(path, 0755)
 #endif
 
-void saveScreenshot(vtkRenderWindow* renWin, const std::string& prefix)
+// Helper to generate the new filename format
+std::string generateScreenshotFilename(SimulationContext &ctx)
+{
+    int count = ctx.screenshot_counter++;
+    std::ostringstream filename;
+    filename << ctx.screenshot_session_dir << "/"
+             << std::setfill('0') << std::setw(4) << count << ".png";
+    return filename.str();
+}
+
+void saveScreenshot(vtkRenderWindow *renWin, SimulationContext &ctx)
 {
     if (!renWin)
     {
@@ -27,33 +40,7 @@ void saveScreenshot(vtkRenderWindow* renWin, const std::string& prefix)
         return;
     }
 
-    // Create logs directory if it doesn't exist
-    mkdir_cross_platform("logs");
-
-    // Create logs/screenshots directory if it doesn't exist
-    mkdir_cross_platform("logs/screenshots");
-
-    // Generate timestamp in the same format as physics logs: YYYYMMDD-HHMMSS
-    auto now = std::chrono::system_clock::now();
-    auto time_t_now = std::chrono::system_clock::to_time_t(now);
-    std::tm tm_now;
-#if defined(_WIN32)
-    localtime_s(&tm_now, &time_t_now);
-#else
-    localtime_r(&time_t_now, &tm_now);
-#endif
-
-    std::ostringstream filename;
-    filename << "logs/screenshots/" << prefix << "-"
-             << std::setfill('0') << std::setw(4) << (tm_now.tm_year + 1900)
-             << std::setfill('0') << std::setw(2) << (tm_now.tm_mon + 1)
-             << std::setfill('0') << std::setw(2) << tm_now.tm_mday << "-"
-             << std::setfill('0') << std::setw(2) << tm_now.tm_hour
-             << std::setfill('0') << std::setw(2) << tm_now.tm_min
-             << std::setfill('0') << std::setw(2) << tm_now.tm_sec
-             << ".png";
-
-    auto start_time = std::chrono::steady_clock::now();
+    std::string filename = generateScreenshotFilename(ctx);
 
     // Capture the render window
     vtkNew<vtkWindowToImageFilter> windowToImageFilter;
@@ -61,27 +48,37 @@ void saveScreenshot(vtkRenderWindow* renWin, const std::string& prefix)
     windowToImageFilter->SetScale(1); // Full resolution
     windowToImageFilter->SetInputBufferTypeToRGB();
     windowToImageFilter->ReadFrontBufferOff(); // Read from back buffer for consistency
-
-    auto capture_start = std::chrono::steady_clock::now();
     windowToImageFilter->Update();
-    auto capture_end = std::chrono::steady_clock::now();
-
-    auto capture_time_ms = std::chrono::duration<double, std::milli>(capture_end - capture_start).count();
 
     // Write to PNG file
     vtkNew<vtkPNGWriter> writer;
-    writer->SetFileName(filename.str().c_str());
+    writer->SetFileName(filename.c_str());
     writer->SetInputConnection(windowToImageFilter->GetOutputPort());
-
-    auto write_start = std::chrono::steady_clock::now();
     writer->Write();
-    auto write_end = std::chrono::steady_clock::now();
 
-    auto write_time_ms = std::chrono::duration<double, std::milli>(write_end - write_start).count();
-    auto total_time_ms = std::chrono::duration<double, std::milli>(write_end - start_time).count();
+    static int screenshot_reported = false;
+    if (!screenshot_reported)
+    {
+        std::cout << "Screenshot saved: " << filename << std::endl;
+        screenshot_reported = true;
+    }
+}
 
-    std::cout << "Screenshot saved: " << filename.str()
-              << " (capture: " << std::fixed << std::setprecision(2) << capture_time_ms << "ms"
-              << ", encode+write: " << write_time_ms << "ms"
-              << ", total: " << total_time_ms << "ms)" << std::endl;
+void saveScreenshotFromImageData(vtkImageData *imageData, SimulationContext &ctx)
+{
+    if (!imageData)
+    {
+        std::cerr << "Error: Cannot save screenshot - image data is null" << std::endl;
+        return;
+    }
+
+    std::string filename = generateScreenshotFilename(ctx);
+
+    // Write to PNG file
+    vtkNew<vtkPNGWriter> writer;
+    writer->SetFileName(filename.c_str());
+    writer->SetInputData(imageData);
+    writer->Write();
+
+    std::cout << "Screenshot saved from buffer: " << filename << std::endl;
 }
