@@ -18,7 +18,7 @@ void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled
         double last_pos[3];
         p.tail_actors.front()->GetPosition(last_pos);
         Vec3 last_pos_vec = {last_pos[0], last_pos[1], last_pos[2]};
-        constexpr double TAIL_UPDATE_DISTANCE_SQ = 0.0001;
+        constexpr double TAIL_UPDATE_DISTANCE_SQ = 0.00005;
         if (magnitude_sq(scaled_pos - last_pos_vec) > TAIL_UPDATE_DISTANCE_SQ)
         {
             should_update_tail = true;

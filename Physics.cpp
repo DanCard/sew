@@ -568,8 +568,8 @@ namespace
         const Vec3 &B_total_from_p2_at_p1,
         SimulationContext *ctx)
     {
-        constexpr double FORCE_CHANGE_THRESHOLD = 1; // If greater than 100% force change then log
-        constexpr double FEMTOMETER = 1e-15;         // meters
+        constexpr double FORCE_CHANGE_THRESHOLD = 50; // If greater than 50% force change then log
+        constexpr double FEMTOMETER = 1e-15;          // meters
 
         if (ctx->particles.size() > 8)
             return;
@@ -583,8 +583,8 @@ namespace
         // Check velocity > speed of light for both particles
         double v1_mag = magnitude(p1.vel);
         double v2_mag = magnitude(p2.vel);
-        should_log = ((v1_mag > SPEED_OF_LIGHT) && (distance < 1e-14)) || should_log;
-        should_log = ((v2_mag > SPEED_OF_LIGHT) && (distance < 1e-14)) || should_log;
+        should_log = (v1_mag > SPEED_OF_LIGHT * 100) || should_log;
+        should_log = (v2_mag > SPEED_OF_LIGHT * 100) || should_log;
 
         // How force is used in calcPairForces():
         // Copied below so that we use the forces correctly.
@@ -605,37 +605,74 @@ namespace
 
         Vec3 p1_lorentz_force = p1.charge * cross(p1.vel, B_total_from_p2_at_p1);
         Vec3 p2_lorentz_force = p2.charge * cross(p2.vel, B_total_from_p1_at_p2);
-        double p1_tot_f = magnitude((e_force_vec * -1.0) - dipole_dipole_force_on_p2 + dipole_force_on_p1_from_p2_moving_charge + p1_lorentz_force);
-        double p2_tot_f = magnitude((e_force_vec * +1.0) + dipole_dipole_force_on_p2 - dipole_force_on_p1_from_p2_moving_charge + p2_lorentz_force);
+        Vec3 p1_total_force_vec = (e_force_vec * -1.0) - dipole_dipole_force_on_p2 + dipole_force_on_p1_from_p2_moving_charge + p1_lorentz_force;
+        Vec3 p2_total_force_vec = (e_force_vec * +1.0) + dipole_dipole_force_on_p2 - dipole_force_on_p1_from_p2_moving_charge + p2_lorentz_force;
+        double p1_tot_f = magnitude(p1_total_force_vec);
+        double p2_tot_f = magnitude(p2_total_force_vec);
         double p1_tot_f_p;
         double p2_tot_f_p;
-        double p1_force_change_ratio;
-        double p2_force_change_ratio;
+        double p1_force_change;
+        double p2_force_change;
+        double p1_angle_change_deg = 0.0;
+        double p2_angle_change_deg = 0.0;
 
         static double prev_total_force[8][8];
-        static Vec3 prev_position[8];
+        static Vec3 prev_force_direction[8][8];
 
         if (ctx->n_time_steps > 0)
         {
             p1_tot_f_p = prev_total_force[idx1][idx2];
             p2_tot_f_p = prev_total_force[idx2][idx1];
 
-            p1_force_change_ratio = p1_tot_f / p1_tot_f_p;
-            p2_force_change_ratio = p2_tot_f / p2_tot_f_p;
+            p1_force_change = ((p1_tot_f - p1_tot_f_p) / p1_tot_f) * 100;
+            p2_force_change = ((p2_tot_f - p2_tot_f_p) / p2_tot_f) * 100;
 
-            should_log = p1_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
-            should_log = p2_force_change_ratio > FORCE_CHANGE_THRESHOLD || should_log;
+            should_log = p1_force_change > FORCE_CHANGE_THRESHOLD || should_log;
+            should_log = p2_force_change > FORCE_CHANGE_THRESHOLD || should_log;
+
+            // Check for direction changes
+            constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 25.0;
+
+            // Check p1 direction change
+            Vec3 prev_p1_dir = prev_force_direction[idx1][idx2];
+            Vec3 curr_p1_dir = normalize(p1_total_force_vec);
+
+            double cos_angle = dot(prev_p1_dir, curr_p1_dir);
+            // Clamp to [-1, 1] to avoid numerical issues with acos
+            cos_angle = std::max(-1.0, std::min(1.0, cos_angle));
+            double angle_change_rad = std::acos(cos_angle);
+            p1_angle_change_deg = angle_change_rad * (180.0 / PI);
+
+            if (p1_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG)
+            {
+                should_log = true;
+            }
+
+            // Check p2 direction change
+            Vec3 prev_p2_dir = prev_force_direction[idx2][idx1];
+            Vec3 curr_p2_dir = normalize(p2_total_force_vec);
+
+            if (magnitude_sq(prev_p2_dir) > 1e-30)
+            {
+                double cos_angle = dot(prev_p2_dir, curr_p2_dir);
+                cos_angle = std::max(-1.0, std::min(1.0, cos_angle));
+                double angle_change_rad = std::acos(cos_angle);
+                p2_angle_change_deg = angle_change_rad * (180.0 / PI);
+
+                if (p2_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG)
+                {
+                    should_log = true;
+                }
+            }
         }
 
-        should_log = should_log && distance < 5e-14;
+        should_log = should_log && distance < 1e-14;
         if (should_log)
         {
             // Calculate elapsed time and expected vs actual distance
-            double p1_dist_traveled = magnitude(p1.pos - prev_position[idx1]);
-            double p2_dist_traveled = magnitude(p2.pos - prev_position[idx2]);
+            double p1_dist_traveled = magnitude(p1.pos - p1.prev_pos);
+            double p2_dist_traveled = magnitude(p2.pos - p2.prev_pos);
             double dt = ctx->time_step_duration;
-            double p1_expected_dist = v1_mag * dt;
-            double p2_expected_dist = v2_mag * dt;
 
             float p1_charge_percent = (p1.charge / E_CHARGE) * 100.0f;
             float p2_charge_percent = (p2.charge / E_CHARGE) * 100.0f;
@@ -645,13 +682,14 @@ namespace
                    << std::scientific << std::setprecision(2) << enable_plain_vec_format
                    << "  Distance: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
                    << "   dt " << dt << "  steps: " << ctx->n_time_steps.load() << (p1.precision_loss_prev_step ? " ε" : "  ") << (p2.precision_loss_prev_step ? " ε" : "  ")
+                   << std::setprecision(2)
 
-                   << "\n\t" << p1.short_name << " q " << std::setw(4) << std::fixed << std::setprecision(0) << p1_charge_percent << "%" << std::scientific << std::setprecision(2) << ", vel " << v1_mag << " m/s (" << std::fixed << (v1_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
-                   << "   traveled " << p1_dist_traveled << " m, expected (v×dt) " << p1_expected_dist << "  r " << magnitude(p1.pos)
-                   << "\n\t" << p2.short_name << " q " << std::setw(4) << std::fixed << std::setprecision(0) << p2_charge_percent << "%" << std::scientific << std::setprecision(2) << ", vel " << v2_mag << " m/s (" << std::fixed << (v2_mag / SPEED_OF_LIGHT) << "c)" << std::scientific
-                   << "   traveled " << p2_dist_traveled << " m, expected (v×dt) " << p2_expected_dist << "  r " << magnitude(p2.pos)
-                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << std::fixed << (((p1_tot_f_p - p1_tot_f) / p1_tot_f) * 100) << "%" << std::scientific
-                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << std::fixed << (((p2_tot_f_p - p2_tot_f) / p2_tot_f) * 100) << "%" << std::scientific
+                   << "\n\t" << p1.short_name << " q " << std::setw(7) << std::fixed << p1_charge_percent << "%" << "  vel " << std::setw(5) << (v1_mag / SPEED_OF_LIGHT) << "c" << std::scientific << "   traveled " << p1_dist_traveled
+                   << "\n\t" << p2.short_name << " q " << std::setw(7) << std::fixed << p2_charge_percent << "%" << "  vel " << std::setw(5) << (v2_mag / SPEED_OF_LIGHT) << "c" << std::scientific << "   traveled " << p2_dist_traveled
+                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << std::fixed << p1_force_change << "%" << std::scientific
+                   << " Δdir " << std::fixed << p1_angle_change_deg << "°" << std::scientific
+                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << std::fixed << p2_force_change << "%" << std::scientific
+                   << " Δdir " << std::fixed << p2_angle_change_deg << "°" << std::scientific
                    << "  E-force " << magnitude(e_force_vec)
                    << "\n\tDip-dip " << magnitude(dipole_dipole_force_on_p2)
                    << "  Dip-on-p2-from-p1-mc " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
@@ -665,8 +703,16 @@ namespace
         prev_total_force[idx1][idx2] = p1_tot_f;
         prev_total_force[idx2][idx1] = p2_tot_f;
 
-        prev_position[idx1] = p1.pos;
-        prev_position[idx2] = p2.pos;
+        // Store normalized force directions (only if force is significant)
+        constexpr double MIN_FORCE_FOR_DIRECTION_SAVE = 1e-30;
+        if (p1_tot_f > MIN_FORCE_FOR_DIRECTION_SAVE)
+        {
+            prev_force_direction[idx1][idx2] = normalize(p1_total_force_vec);
+        }
+        if (p2_tot_f > MIN_FORCE_FOR_DIRECTION_SAVE)
+        {
+            prev_force_direction[idx2][idx1] = normalize(p2_total_force_vec);
+        }
 
         if (p1_tot_f == 0.0 && p1.charge != 0 && p2.charge != 0)
         {
