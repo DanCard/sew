@@ -126,9 +126,9 @@ namespace
     void writePhysicsDetailedLog(const std::string &text, SimulationContext &ctx)
     {
         ctx.num_detailed_file_logs += 1; // Exit after 10K invocations to avoid filling up disk, in Hud.cpp
-        if (ctx.num_detailed_file_logs > 10 * 1000)
+        if (ctx.num_detailed_file_logs > 50 * 1000)
         {
-            std::cout << "\n10K lines written to detailed log.  Stopping.\n\n"
+            std::cout << "\n50K lines written to detailed log.  Stopping.\n\n"
                       << std::flush;
             triggerDebuggerBreak();
         }
@@ -322,11 +322,11 @@ namespace
         double mvr = p.mass * vel_len * pos_len;
         float planck = static_cast<float>((mvr / PLANK) * 100.0);
 
-        if (planck > 100)
-        {
-            p.vel = p.vel * 0.9;
-            p.clamped = true;
-        }
+        // if (planck > 100)
+        // {
+        //     p.vel = p.vel * 0.9;
+        //     p.clamped = true;
+        // }
 
         double pe = 0.0;
         double ke = 0.5 * p.mass * magnitude_sq(p.vel);
@@ -406,8 +406,8 @@ namespace
     }
 
     // Log simulation summary
-    void logSimSum(const SimulationContext &ctx, int current_log_interval_ms,
-                   double total_ke, double total_pe, double total_energy, int n_logs)
+    void logSummary(const SimulationContext &ctx, int current_log_interval_ms,
+                    double total_ke, double total_pe, double total_energy, int n_logs)
     {
         static int prev_detailed_logs = 0;
         static long prev_logged_step_count = 0;
@@ -419,6 +419,8 @@ namespace
         prev_logged_step_count = total_steps;
 
         std::ostringstream summary;
+        summary.imbue(std::locale("")); // Enable thousands separator for readability
+
         summary << "   ke " << std::setprecision(1) << std::scientific << total_ke
                 << "  pe " << total_pe << "  total e " << std::setprecision(2) << total_energy;
         summary << "   sim time: " << ctx.simulation_time
@@ -426,7 +428,7 @@ namespace
                 << "  dt " << ctx.time_step_duration.load()
                 << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds << " s"
                 << "   n" << std::setw(5) << n_logs
-                << "  stepsΔ " << (delta_steps / 1024) << "k "
+                << "  steps " << delta_steps
                 << "  detailed logs " << (ctx.num_detailed_file_logs - prev_detailed_logs);
 
         if (current_log_interval_ms != DEFAULT_LOG_INTERVAL_MS)
@@ -527,7 +529,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
     if (!log_only_closest_pair)
     {
-        logSimSum(ctx, current_log_interval_ms, total_ke, total_pe, total_energy, n_logs);
+        logSummary(ctx, current_log_interval_ms, total_ke, total_pe, total_energy, n_logs);
     }
 }
 
@@ -553,8 +555,16 @@ namespace
 
     /*
         ANOMALY DETECTION LOGGING
-        =========================
+
         Checks for and logs concerning physical conditions during pair force calculations.
+
+        The detailed logging will now automatically trigger when:
+        - Distance < 1 femtometer
+        - Velocity > 100c
+        - Force magnitude changes > 50%
+        - Force direction changes > 25°
+        - Planck energy > 100
+
     */
     void maybeLogPairDetails(
         Particle &p1,
@@ -583,8 +593,21 @@ namespace
         // Check velocity > speed of light for both particles
         double v1_mag = magnitude(p1.vel);
         double v2_mag = magnitude(p2.vel);
-        should_log = (v1_mag > SPEED_OF_LIGHT * 100) || should_log;
-        should_log = (v2_mag > SPEED_OF_LIGHT * 100) || should_log;
+        should_log = (v1_mag > C * 100) || should_log;
+        should_log = (v2_mag > C * 100) || should_log;
+
+        // Calculate Planck energy level (mvr / ℏ) for both particles
+        double p1_pos_len = magnitude(p1.pos);
+        double p2_pos_len = magnitude(p2.pos);
+        double p1_mvr = p1.mass * v1_mag * p1_pos_len;
+        double p2_mvr = p2.mass * v2_mag * p2_pos_len;
+        float p1_planck = static_cast<float>((p1_mvr / PLANK) * 100.0);
+        float p2_planck = static_cast<float>((p2_mvr / PLANK) * 100.0);
+
+        // Check for high Planck energy (quantum boundary violation)
+        constexpr float PLANCK_THRESHOLD = 100.0;
+        should_log = (p1_planck > PLANCK_THRESHOLD) || should_log;
+        should_log = (p2_planck > PLANCK_THRESHOLD) || should_log;
 
         // How force is used in calcPairForces():
         // Copied below so that we use the forces correctly.
@@ -670,75 +693,52 @@ namespace
         if (should_log)
         {
             // Calculate elapsed time and expected vs actual distance
-            double p1_dist_traveled = magnitude(p1.pos - p1.prev_pos);
-            double p2_dist_traveled = magnitude(p2.pos - p2.prev_pos);
+            double p1_dist_trav = magnitude(p1.pos - p1.prev_pos);
+            double p2_dist_trav = magnitude(p2.pos - p2.prev_pos);
             double dt = ctx->time_step_duration;
 
-            float p1_charge_percent = (p1.charge / E_CHARGE) * 100.0f;
-            float p2_charge_percent = (p2.charge / E_CHARGE) * 100.0f;
+            float p1_charge_perc = (p1.charge / E_CHARGE) * 100.0f;
+            float p2_charge_perc = (p2.charge / E_CHARGE) * 100.0f;
+
+            // Calculate force direction relative to position (radial vs tangential)
+            // Positive = repulsive/outward, Negative = attractive/inward, ~0 = tangential
+            double p1_force_pos_dot = dot(normalize(p1.pos), normalize(p1_total_force_vec));
+            double p2_force_pos_dot = dot(normalize(p2.pos), normalize(p2_total_force_vec));
+
+            using std::fixed;
+            using std::scientific;
 
             std::ostringstream detail;
+            detail.imbue(std::locale("")); // Enable thousands separator for readability
             detail << p1.short_name << "↔" << p2.short_name
-                   << std::scientific << std::setprecision(2) << enable_plain_vec_format
-                   << "  Distance: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
-                   << "   dt " << dt << "  steps: " << ctx->n_time_steps.load() << (p1.precision_loss_prev_step ? " ε" : "  ") << (p2.precision_loss_prev_step ? " ε" : "  ")
-                   << std::setprecision(2)
-
-                   << "\n\t" << p1.short_name << " q " << std::setw(7) << std::fixed << p1_charge_percent << "%" << "  vel " << std::setw(5) << (v1_mag / SPEED_OF_LIGHT) << "c" << std::scientific << "   traveled " << p1_dist_traveled
-                   << "\n\t" << p2.short_name << " q " << std::setw(7) << std::fixed << p2_charge_percent << "%" << "  vel " << std::setw(5) << (v2_mag / SPEED_OF_LIGHT) << "c" << std::scientific << "   traveled " << p2_dist_traveled
-                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << std::fixed << p1_force_change << "%" << std::scientific
-                   << " Δdir " << std::fixed << p1_angle_change_deg << "°" << std::scientific
-                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << std::fixed << p2_force_change << "%" << std::scientific
-                   << " Δdir " << std::fixed << p2_angle_change_deg << "°" << std::scientific
+                   << scientific << setprecision(2) << enable_plain_vec_format
+                   << "  Dist: " << distance << " m (" << std::defaultfloat << (distance * 1e15) << " fm)" << std::scientific
+                   << "\t" << " q " << setw(7) << fixed << p1_charge_perc << "%" << "  vel " << setw(5) << (v1_mag / C) << "c" << scientific << setw(8) << "   trav " << p1_dist_trav
+                   << "   ℏ " << fixed << setw(3) << setprecision(0) << p1_planck << (p1_planck > PLANCK_THRESHOLD ? "⚠" : " ") << setprecision(2)
+                   << "\t" << " q " << setw(7) << fixed << p2_charge_perc << "%" << "  vel " << setw(5) << (v2_mag / C) << "c" << scientific << setw(8) << "   trav " << p2_dist_trav
+                   << "   ℏ " << fixed << setw(3) << setprecision(0) << p2_planck << (p2_planck > PLANCK_THRESHOLD ? "⚠" : " ")
+                   << "\n\t" << p1.short_name << " tf " << p1_tot_f << " prev " << p1_tot_f_p << " Δ " << fixed << p1_force_change << "%" << std::scientific
+                   << " Δdir " << fixed << p1_angle_change_deg << "°" << setprecision(2)
+                   << " f·r " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
+                   << "    " << p2.short_name << " tf " << p2_tot_f << " prev " << p2_tot_f_p << " Δ " << fixed << p2_force_change << "%" << std::scientific
+                   << " Δdir " << fixed << p2_angle_change_deg << "°" << setprecision(2)
+                   << " f·r " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
                    << "  E-force " << magnitude(e_force_vec)
                    << "\n\tDip-dip " << magnitude(dipole_dipole_force_on_p2)
-                   << "  Dip-on-p2-from-p1-mc " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
-                   << "  Dip-on-p1-from-p2-mc " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
-                   << "   " << p1.short_name << " Lorentz " << magnitude(p1_lorentz_force)
-                   << "   " << p2.short_name << " Lorentz " << magnitude(p2_lorentz_force)
+                   << "  Dip-on-p2-from-p1-mov " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
+                   << "  Dip-on-p1-from-p2-mov " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
+                   << "  Lor " << magnitude(p1_lorentz_force) << "  " << magnitude(p2_lorentz_force)
+                   << "   dt " << dt << "  steps: " << ctx->n_time_steps
+
                    << "\n";
             writePhysicsDetailedLog(detail.str(), *ctx);
         }
-        // Save values in previous
+
         prev_total_force[idx1][idx2] = p1_tot_f;
         prev_total_force[idx2][idx1] = p2_tot_f;
 
-        // Store normalized force directions (only if force is significant)
-        constexpr double MIN_FORCE_FOR_DIRECTION_SAVE = 1e-30;
-        if (p1_tot_f > MIN_FORCE_FOR_DIRECTION_SAVE)
-        {
-            prev_force_direction[idx1][idx2] = normalize(p1_total_force_vec);
-        }
-        if (p2_tot_f > MIN_FORCE_FOR_DIRECTION_SAVE)
-        {
-            prev_force_direction[idx2][idx1] = normalize(p2_total_force_vec);
-        }
-
-        if (p1_tot_f == 0.0 && p1.charge != 0 && p2.charge != 0)
-        {
-            float p1_charge_percent = (p1.charge / E_CHARGE) * 100.0f;
-            float p2_charge_percent = (p2.charge / E_CHARGE) * 100.0f;
-
-            std::ostringstream zero_force_log;
-            zero_force_log << "ZERO TOTAL FORCE DETECTED for " << p1.short_name << "↔" << p2.short_name
-                           << std::scientific << std::setprecision(2) << enable_plain_vec_format
-                           << "\n  Total force magnitude: " << p1_tot_f
-                           << "\n  Particle charges: " << p1.short_name << " q=" << p1.charge << " C (" << std::fixed << std::setprecision(0) << p1_charge_percent << "%)" << std::scientific << std::setprecision(2)
-                           << ", " << p2.short_name << " q=" << p2.charge << " C (" << std::fixed << std::setprecision(0) << p2_charge_percent << "%)" << std::scientific << std::setprecision(2)
-                           << "\n  Force components:"
-                           << "\n    E-force on p1 (neg): " << magnitude(e_force_vec * -1.0) << " ⮕" << (e_force_vec * -1.0)
-                           << "\n    Dipole-dipole (neg): " << magnitude(dipole_dipole_force_on_p2) << " ⮕" << (-1.0 * dipole_dipole_force_on_p2)
-                           << "\n    Dipole from p2 moving charge: " << magnitude(dipole_force_on_p1_from_p2_moving_charge) << " ⮕" << dipole_force_on_p1_from_p2_moving_charge
-                           << "\n    Lorentz force: " << magnitude(p1_lorentz_force) << " ⮕" << p1_lorentz_force
-                           << "\n  Particle separation: " << distance << " m"
-                           << "\n  p1 vel: " << magnitude(p1.vel) << " ⮕" << p1.vel
-                           << "\n  p2 vel: " << magnitude(p2.vel) << " ⮕" << p2.vel
-                           << "\n  B-field at p1 from p2: " << magnitude(B_total_from_p2_at_p1) << " ⮕" << B_total_from_p2_at_p1
-                           << "\n  steps: " << ctx->n_time_steps.load() << "\n";
-            writePhysicsDetailedLog(zero_force_log.str(), *ctx);
-            std::cout << zero_force_log.str() << std::flush;
-            triggerDebuggerBreak();
-        }
+        prev_force_direction[idx1][idx2] = normalize(p1_total_force_vec);
+        prev_force_direction[idx2][idx1] = normalize(p2_total_force_vec);
     }
 
     /*
