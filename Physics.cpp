@@ -58,21 +58,33 @@ namespace
         initialized = true;
     }
 
+    // Generate a single timestamp for all log files in this simulation run
+    const std::string &getLogTimestamp()
+    {
+        static const std::string timestamp = []()
+        {
+            auto now = std::chrono::system_clock::now();
+            std::time_t time_now = std::chrono::system_clock::to_time_t(now);
+            std::tm tm_buf;
+#if defined(_WIN32)
+            localtime_s(&tm_buf, &time_now);
+            std::tm *tm_ptr = &tm_buf;
+#else
+            localtime_r(&time_now, &tm_buf);
+            std::tm *tm_ptr = &tm_buf;
+#endif
+            std::ostringstream oss;
+            oss << std::put_time(tm_ptr, "%Y%m%d-%H%M%S");
+            return oss.str();
+        }();
+        return timestamp;
+    }
+
     std::string makePhysicsLogFilename()
     {
         ensureLogDirectoryExists();
-        auto now = std::chrono::system_clock::now();
-        std::time_t time_now = std::chrono::system_clock::to_time_t(now);
-        std::tm tm_buf;
-#if defined(_WIN32)
-        localtime_s(&tm_buf, &time_now);
-        std::tm *tm_ptr = &tm_buf;
-#else
-        localtime_r(&time_now, &tm_buf);
-        std::tm *tm_ptr = &tm_buf;
-#endif
         std::ostringstream oss;
-        oss << std::put_time(tm_ptr, "%Y%m%d-%H%M%S") << ".log";
+        oss << getLogTimestamp() << ".log";
         std::filesystem::path log_path = std::filesystem::path(PHYSICS_LOG_DIR) / oss.str();
         return log_path.string();
     }
@@ -170,14 +182,11 @@ namespace
             stream_initialized.resize(idx + 1, false);
         }
 
-        if (!stream_initialized[idx]) // || !streams[idx].is_open())
+        if (!stream_initialized[idx])
         {
             std::filesystem::path file_path = particleLogBaseDir();
-            file_path /= (std::string(particle.type == ELECTRON ? "e" : "p") + std::to_string(particle.index) + ".log");
-            // if (streams[idx].is_open())
-            // {
-            //     streams[idx].close();
-            // }
+            file_path /= (std::string(particle.type == ELECTRON ? "e" : "p") +
+                         std::to_string(particle.index) + "-" + getLogTimestamp() + ".log");
             streams[idx].open(file_path, std::ios::out | std::ios::trunc);
             stream_initialized[idx] = true;
         }
@@ -188,6 +197,41 @@ namespace
     void writePerParticleLog(const std::string &line, const Particle &particle)
     {
         std::ofstream &stream = perParticleLogStream(particle);
+        if (!stream.is_open())
+        {
+            return;
+        }
+        stream << line;
+        stream.flush();
+    }
+
+    std::ofstream &perParticleDetailLogStream(const Particle &particle)
+    {
+        static std::vector<std::ofstream> detail_streams;
+        static std::vector<bool> detail_stream_initialized;
+
+        const std::size_t idx = static_cast<std::size_t>(particle.index);
+        if (idx >= detail_streams.size())
+        {
+            detail_streams.resize(idx + 1);
+            detail_stream_initialized.resize(idx + 1, false);
+        }
+
+        if (!detail_stream_initialized[idx])
+        {
+            std::filesystem::path file_path = particleLogBaseDir();
+            file_path /= (std::string(particle.type == ELECTRON ? "e" : "p") +
+                         std::to_string(particle.index) + "-detail-" + getLogTimestamp() + ".log");
+            detail_streams[idx].open(file_path, std::ios::out | std::ios::trunc);
+            detail_stream_initialized[idx] = true;
+        }
+
+        return detail_streams[idx];
+    }
+
+    void writePerParticleDetailLog(const std::string &line, const Particle &particle)
+    {
+        std::ofstream &stream = perParticleDetailLogStream(particle);
         if (!stream.is_open())
         {
             return;
@@ -793,6 +837,54 @@ namespace
              << "\n";
     }
 
+    std::string formatCommonPairInfo(const PairForceInputs &pfi, const TotalForceResult &forces)
+    {
+        using std::scientific;
+        using std::setprecision;
+
+        std::ostringstream text;
+        text.imbue(std::locale(""));
+        text << pfi.p1.short_name << "↔" << pfi.p2.short_name
+             << scientific << setprecision(3) << enable_plain_vec_format
+             << " near " << pfi.dist
+             << "  E " << magnitude(pfi.e_force_vec)
+             << "  Dd " << magnitude(pfi.dip_dip_f_on_p2)
+             << "  D mov " << magnitude(pfi.dip_f_on_p2_from_p1_moving_q) << " " << magnitude(pfi.dip_f_on_p1_from_p2_moving_q)
+             << "  Lor " << magnitude(forces.p1_lorentz_f) << " " << magnitude(forces.p2_lorentz_f)
+             << "   dt " << pfi.ctx->time_step_duration << "  " << std::setw(11) << pfi.ctx->n_time_steps;
+        return text.str();
+    }
+
+    std::string formatParticleSpecificInfo(
+        const Particle &p,
+        const Particle &other,
+        double v_len,
+        double dist_trav,
+        float q_perc,
+        float planck,
+        double total_f_len,
+        double angle_change_deg,
+        double force_pos_dot)
+    {
+        using std::fixed;
+        using std::noshowpos;
+        using std::scientific;
+        using std::showpos;
+        using std::setw;
+        using std::setprecision;
+
+        std::ostringstream text;
+        text << "  " << p.short_name << " w/ " << other.short_name
+             << " ⚡" << setw(7) << fixed << q_perc
+             << "  v " << setw(6) << setprecision(3) << (v_len / C)
+             << " 👣 " << scientific << setw(8) << setprecision(1) << dist_trav
+             << "  ℏ " << fixed << setw(6) << setprecision(1) << planck
+             << "  💪 " << scientific << setprecision(3) << total_f_len
+             << "  Δ ∠ " << fixed << setw(5) << setprecision(1) << angle_change_deg << " °"
+             << "  ∠ " << fixed << showpos << setprecision(2) << force_pos_dot << noshowpos;
+        return text.str();
+    }
+
     /*
         ANOMALY DETECTION LOGGING
 
@@ -858,6 +950,29 @@ namespace
             {
                 cout << text.str() << "\n";
             }
+
+            // Write particle-specific logs to per-particle detail files
+            double p1_dist_trav = pfi.p1.dist_traveled_prev_step;
+            double p2_dist_trav = pfi.p2.dist_traveled_prev_step;
+            float p1_q_perc = (pfi.p1.charge / E_CHARGE) * 100.0f;
+            float p2_q_perc = (pfi.p2.charge / E_CHARGE) * 100.0f;
+            double p1_force_pos_dot = dot(normalize(pfi.p1.pos), normalize(forces.p1_total_f_vec));
+            double p2_force_pos_dot = dot(normalize(pfi.p2.pos), normalize(forces.p2_total_f_vec));
+
+            // Common information about the pair interaction
+            std::string common_info = formatCommonPairInfo(pfi, forces);
+
+            // Particle 1's specific information
+            std::string p1_info = formatParticleSpecificInfo(
+                pfi.p1, pfi.p2, v1_len, p1_dist_trav, p1_q_perc, p1_planck,
+                forces.p1_total_f_len, f_changes.p1_angle_change_deg, p1_force_pos_dot);
+            writePerParticleDetailLog(common_info + p1_info + "\n", pfi.p1);
+
+            // Particle 2's specific information
+            std::string p2_info = formatParticleSpecificInfo(
+                pfi.p2, pfi.p1, v2_len, p2_dist_trav, p2_q_perc, p2_planck,
+                forces.p2_total_f_len, f_changes.p2_angle_change_deg, p2_force_pos_dot);
+            writePerParticleDetailLog(common_info + p2_info + "\n", pfi.p2);
         }
         return forces;
     }
