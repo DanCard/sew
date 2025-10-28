@@ -83,7 +83,7 @@ inline Vec3 normalize(const Vec3 &v) // Produce a unit vector.
 inline std::string format_compact_scientific(double val)
 {
     std::ostringstream oss;
-    oss << std::scientific << std::setprecision(0) << val;
+    oss << std::scientific << std::setprecision(1) << val;
     std::string str = oss.str();
     size_t e_pos = str.find('e');
     if (e_pos != std::string::npos && e_pos + 2 < str.length())
@@ -144,7 +144,7 @@ inline std::ostream &reset_vec_field_width(std::ostream &os)
 }
 
 constexpr bool DEFAULT_VEC_COMPACT_FORMAT = true;
-constexpr std::streamsize DEFAULT_VEC_COMPACT_WIDTH = 6;
+constexpr std::streamsize DEFAULT_VEC_COMPACT_WIDTH = 8;
 
 inline std::ostream &operator<<(std::ostream &os, const Vec3 &v)
 {
@@ -154,7 +154,7 @@ inline std::ostream &operator<<(std::ostream &os, const Vec3 &v)
     std::streamsize width_override = width_flag > 0 ? static_cast<std::streamsize>(width_flag) : 0;
     std::streamsize width = width_override > 0 ? width_override : DEFAULT_VEC_COMPACT_WIDTH;
 
-    os << std::setprecision(0) << std::scientific;
+    os << std::setprecision(1) << std::scientific;
     if (use_compact)
     {
         os << std::setw(width) << format_compact_scientific(v[0])
