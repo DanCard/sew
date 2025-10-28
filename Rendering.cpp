@@ -55,13 +55,13 @@
 namespace
 {
     constexpr double VISUAL_SCALE_FACTOR = 1e12;
-    constexpr double FORCE_ARROW_VISUAL_SCALE = 0.15625;   // Half of 0.3125
+    constexpr double FORCE_ARROW_VISUAL_SCALE = 0.15625; // Half of 0.3125
     constexpr double FORCE_ARROW_MIN_VISIBLE_FORCE = 1e-8;
-    constexpr double FORCE_ARROW_MIN_LENGTH = 0.0000625;  // Half of 0.000125
-    constexpr double FORCE_ARROW_MAX_LENGTH = 0.078125;   // Half of 0.15625
-    constexpr double FORCE_ARROW_THICKNESS = 0.009;       // Double of 0.0045
+    constexpr double FORCE_ARROW_MIN_LENGTH = 0.0000625; // Half of 0.000125
+    constexpr double FORCE_ARROW_MAX_LENGTH = 0.078125;  // Half of 0.15625
+    constexpr double FORCE_ARROW_THICKNESS = 0.009;      // Double of 0.0045
     constexpr double FORCE_ARROW_BASE_OFFSET = 0.004;
-    constexpr double MAG_FIELD_BASE_SCALE = 0.025;       // Half of 0.05
+    constexpr double MAG_FIELD_BASE_SCALE = 0.025; // Half of 0.05
     constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-6;
     constexpr double MAG_FIELD_MIN_SCALE_FACTOR = 0.45;
     constexpr double MAG_FIELD_MAX_SCALE_FACTOR = 0.95;
@@ -576,7 +576,7 @@ void SetupCamera(vtkRenderer *renderer, SimulationContext &ctx)
     renderer->ResetCamera();
 
     // Nudge the camera closer for a tighter initial framing.
-    constexpr double INITIAL_CAMERA_DOLLY = 80; // < 1.0 zooms out, > 1 zooms in.
+    constexpr double INITIAL_CAMERA_DOLLY = 128; // < 1.0 zooms out, > 1 zooms in.
     vtkCamera *camera = renderer->GetActiveCamera();
     if (camera)
     {

@@ -24,8 +24,8 @@
 constexpr double PLANK = 1.054571817e-34; // Joules per second
 // Inside of this radius we don't consider mgh.  Inside of this radius, potential energy is zero.
 // To do: Make this variable based on number of particles.
-constexpr double R0_POTENTIAL_WELL = 9e-14;  // Like mgh , height is based on the radius of the planet.
-constexpr double CLAMP_TOTAL_ENERGY = 1e-10; // Trial and error
+constexpr double R0_POTENTIAL_WELL = 9e-14; // Like mgh , height is based on the radius of the planet.
+constexpr double CLAMP_TOTAL_ENERGY = 1e-9; // Trial and error
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val)
@@ -204,7 +204,7 @@ namespace
                         const Vec3 &old_vel)
     {
         std::ostringstream oss;
-        oss << "clamp "
+        oss << "\nclamp "
             << (p.type == ELECTRON ? "E" : "P") << p.index
             << std::scientific << std::setprecision(2)
             << " totalE " << total_energy_before_clamp
@@ -218,7 +218,8 @@ namespace
             << " r " << magnitude(p.pos)
             << " pos" << p.pos
             << std::fixed
-            << " steps " << ctx.n_time_steps << "  Requesting error screenshot and exiting because of clamping."
+            << " steps " << ctx.n_time_steps
+            << "\nRequesting error screenshot and exiting because of clamping."
             << "\n";
         writePhysicsDetailedLog(oss.str(), ctx);
         cout << oss.str();
@@ -572,6 +573,226 @@ namespace
         }
     }
 
+    static double prev_total_force[8][8];
+    static Vec3 prev_force_direction[8][8];
+
+    struct ForceChangeResult
+    {
+        double p1_force_change;
+        double p2_force_change;
+        double p1_angle_change_deg;
+        double p2_angle_change_deg;
+    };
+
+    struct PairForceInputs
+    {
+        Particle &p1;
+        Particle &p2;
+        SimulationContext *ctx;
+        double dist;
+        Vec3 e_force_vec;
+        Vec3 dip_dip_f_on_p2;
+        Vec3 dip_f_on_p1_from_p2_moving_q;
+        Vec3 dip_f_on_p2_from_p1_moving_q;
+        Vec3 B_total_from_p1_at_p2;
+        Vec3 B_total_from_p2_at_p1;
+
+        PairForceInputs(Particle &particle1, Particle &particle2, SimulationContext *context)
+            : p1(particle1), p2(particle2), ctx(context) {}
+    };
+
+    struct TotalForceResult
+    {
+        Vec3 p1_lorentz_f;
+        Vec3 p2_lorentz_f;
+        Vec3 p1_total_f_vec;
+        Vec3 p2_total_f_vec;
+        double p1_total_f_len;
+        double p2_total_f_len;
+    };
+
+    TotalForceResult calculateTotalForces(const PairForceInputs &pfi)
+    {
+        TotalForceResult res;
+
+        // Calculate Lorentz forces
+        res.p1_lorentz_f = pfi.p1.charge * cross(pfi.p1.vel, pfi.B_total_from_p2_at_p1);
+        res.p2_lorentz_f = pfi.p2.charge * cross(pfi.p2.vel, pfi.B_total_from_p1_at_p2);
+
+        // Calculate total force vectors
+        res.p1_total_f_vec = (pfi.e_force_vec * -1.0) - pfi.dip_dip_f_on_p2 + pfi.dip_f_on_p1_from_p2_moving_q - pfi.dip_f_on_p2_from_p1_moving_q + res.p1_lorentz_f;
+        res.p2_total_f_vec = (pfi.e_force_vec * +1.0) + pfi.dip_dip_f_on_p2 - pfi.dip_f_on_p1_from_p2_moving_q + pfi.dip_f_on_p2_from_p1_moving_q + res.p2_lorentz_f;
+
+        // Calculate magnitudes
+        res.p1_total_f_len = magnitude(res.p1_total_f_vec);
+        res.p2_total_f_len = magnitude(res.p2_total_f_vec);
+
+        return res;
+    }
+
+    ForceChangeResult calculateForceChanges(
+        const PairForceInputs &pfi,
+        const TotalForceResult &forces)
+    {
+        ForceChangeResult res{0.0, 0.0, 0.0, 0.0};
+
+        if (pfi.ctx->n_time_steps == 0)
+            return res;
+
+        int idx1 = pfi.p1.index;
+        int idx2 = pfi.p2.index;
+
+        double p1_tot_f_prev = prev_total_force[idx1][idx2];
+        double p2_tot_f_prev = prev_total_force[idx2][idx1];
+
+        res.p1_force_change = ((forces.p1_total_f_len - p1_tot_f_prev) / forces.p1_total_f_len) * 100;
+        res.p2_force_change = ((forces.p2_total_f_len - p2_tot_f_prev) / forces.p2_total_f_len) * 100;
+
+        // Calculate p1 direction change
+        Vec3 prev_p1_dir = prev_force_direction[idx1][idx2];
+        Vec3 curr_p1_dir = normalize(forces.p1_total_f_vec);
+
+        double cos_angle = dot(prev_p1_dir, curr_p1_dir);
+        cos_angle = std::max(-1.0, std::min(1.0, cos_angle));
+        double angle_change_rad = std::acos(cos_angle);
+        res.p1_angle_change_deg = angle_change_rad * (180.0 / PI);
+
+        // Calculate p2 direction change
+        Vec3 prev_p2_dir = prev_force_direction[idx2][idx1];
+        if (magnitude_sq(prev_p2_dir) > 1e-30)
+        {
+            Vec3 curr_p2_dir = normalize(forces.p2_total_f_vec);
+            cos_angle = dot(prev_p2_dir, curr_p2_dir);
+            cos_angle = std::max(-1.0, std::min(1.0, cos_angle));
+            angle_change_rad = std::acos(cos_angle);
+            res.p2_angle_change_deg = angle_change_rad * (180.0 / PI);
+        }
+
+        return res;
+    }
+
+    bool shouldLogPairAnomalies(
+        const PairForceInputs &pfi,
+        double v1_len,
+        double v2_len,
+        bool p1_reached_v_threshold,
+        bool p2_reached_v_threshold,
+        bool p1_planck_exceeded,
+        bool p2_planck_exceeded,
+        const ForceChangeResult &f_changes)
+    {
+        constexpr double FEMTOMETER = 1e-15;
+        constexpr double CLOSE = 5 * FEMTOMETER;
+        constexpr double FORCE_CHANGE_THRESHOLD = 50.0;
+        constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 25.0;
+
+        bool should_log = pfi.dist < 2 * FEMTOMETER;
+
+        // Velocity > 100c
+        should_log = should_log || ((v1_len > C * 100) && (pfi.dist < CLOSE));
+        should_log = should_log || ((v2_len > C * 100) && (pfi.dist < CLOSE));
+
+        // 90% c threshold
+        should_log = should_log || ((pfi.dist < CLOSE) && (p1_reached_v_threshold || p2_reached_v_threshold));
+
+        // Planck energy > 100
+        should_log = should_log || ((pfi.dist < CLOSE) && (p1_planck_exceeded || p2_planck_exceeded));
+
+        // Force magnitude changes > 50%
+        should_log = should_log || ((pfi.dist < CLOSE) && (pfi.dist < 5e-15) && (f_changes.p1_force_change > FORCE_CHANGE_THRESHOLD));
+        should_log = should_log || ((pfi.dist < CLOSE) && (pfi.dist < 5e-15) && (f_changes.p2_force_change > FORCE_CHANGE_THRESHOLD));
+
+        // Force direction changes > 25°
+        should_log = should_log || ((pfi.dist < 5e-15) && (f_changes.p1_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG));
+        should_log = should_log || ((pfi.dist < 5e-15) && (f_changes.p2_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG));
+
+        return should_log;
+    }
+
+    void formatThresholdWarnings(
+        std::ostringstream &text,
+        PairForceInputs &pfi,
+        double v1_len,
+        double v2_len,
+        float p1_planck,
+        float p2_planck,
+        bool p1_reached_v_threshold,
+        bool p2_reached_v_threshold,
+        bool p1_planck_exceeded,
+        bool p2_planck_exceeded)
+    {
+        if (p1_reached_v_threshold)
+        {
+            pfi.p1.has_logged_90_percent_c = true;
+            text << "\n🚨 SPEED THRESHOLD: " << pfi.p1.short_name
+                 << " reached " << std::fixed << std::setprecision(2)
+                 << (v1_len / C * 100.0) << "% of speed of light"
+                 << " (v = " << std::scientific << std::setprecision(3) << v1_len << " m/s)\n";
+        }
+        if (p2_reached_v_threshold)
+        {
+            pfi.p2.has_logged_90_percent_c = true;
+            text << "\n🚨 SPEED THRESHOLD: " << pfi.p2.short_name
+                 << " reached " << std::fixed << std::setprecision(2)
+                 << (v2_len / C * 100.0) << "% of speed of light"
+                 << " (v = " << std::scientific << std::setprecision(3) << v2_len << " m/s)\n";
+        }
+        if (p1_planck_exceeded)
+        {
+            pfi.p1.has_logged_planck_threshold = true;
+            text << "\n⚛️  PLANCK THRESHOLD: " << pfi.p1.short_name
+                 << " exceeded quantum boundary (ℏ = " << std::fixed << std::setprecision(1)
+                 << p1_planck << "%)\n";
+        }
+        if (p2_planck_exceeded)
+        {
+            pfi.p2.has_logged_planck_threshold = true;
+            text << "\n⚛️  PLANCK THRESHOLD: " << pfi.p2.short_name
+                 << " exceeded quantum boundary (ℏ = " << std::fixed << std::setprecision(1)
+                 << p2_planck << "%)\n";
+        }
+    }
+
+    void formatDetailedPairLog(
+        std::ostringstream &text,
+        const PairForceInputs &pfi,
+        double v1_len,
+        double v2_len,
+        float p1_planck,
+        float p2_planck,
+        const TotalForceResult &forces,
+        const ForceChangeResult &f_changes)
+    {
+        using std::fixed;
+        using std::noshowpos;
+        using std::scientific;
+        using std::showpos;
+
+        double p1_dist_trav = pfi.p1.dist_traveled_prev_step;
+        double p2_dist_trav = pfi.p2.dist_traveled_prev_step;
+        float p1_q_perc = (pfi.p1.charge / E_CHARGE) * 100.0f;
+        float p2_q_perc = (pfi.p2.charge / E_CHARGE) * 100.0f;
+
+        // Calculate force direction relative to position (radial vs tangential)
+        double p1_force_pos_dot = dot(normalize(pfi.p1.pos), normalize(forces.p1_total_f_vec));
+        double p2_force_pos_dot = dot(normalize(pfi.p2.pos), normalize(forces.p2_total_f_vec));
+
+        text.imbue(std::locale(""));
+        text << pfi.p1.short_name << "↔" << pfi.p2.short_name
+             << scientific << setprecision(2) << enable_plain_vec_format
+             << " near " << pfi.dist
+             << " ⚡" << setw(7) << fixed << p1_q_perc << "  v " << setw(5) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
+             << " ⚡" << setw(7) << fixed << p2_q_perc << "  v " << setw(5) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific
+             << "  " << pfi.p1.short_name << " 💪 " << forces.p1_total_f_len << scientific << "  Δ ∠ " << fixed << setw(5) << f_changes.p1_angle_change_deg << " °  ∠ " << fixed << showpos << p1_force_pos_dot << noshowpos << scientific
+             << "  " << pfi.p2.short_name << " 💪 " << forces.p2_total_f_len << scientific << "  Δ ∠ " << fixed << setw(5) << f_changes.p2_angle_change_deg << " °  ∠ " << fixed << showpos << p2_force_pos_dot << noshowpos << scientific
+             << "  E " << magnitude(pfi.e_force_vec)
+             << "  Dd " << magnitude(pfi.dip_dip_f_on_p2)
+             << "  D mov " << magnitude(pfi.dip_f_on_p2_from_p1_moving_q) << " " << magnitude(pfi.dip_f_on_p1_from_p2_moving_q)
+             << "  Lor " << magnitude(forces.p1_lorentz_f) << " " << magnitude(forces.p2_lorentz_f)
+             << "   dt " << pfi.ctx->time_step_duration << "  " << setw(11) << pfi.ctx->n_time_steps
+             << "\n";
+    }
+
     /*
         ANOMALY DETECTION LOGGING
 
@@ -585,214 +806,85 @@ namespace
         - Planck energy > 100
 
     */
-    void maybeLogPairDetails(
-        Particle &p1,
-        Particle &p2,
-        double dist,
-        const Vec3 &e_force_vec,
-        const Vec3 &dipole_dipole_force_on_p2,
-        const Vec3 &dipole_force_on_p2_from_p1_moving_charge,
-        const Vec3 &dipole_force_on_p1_from_p2_moving_charge,
-        const Vec3 &B_total_from_p1_at_p2,
-        const Vec3 &B_total_from_p2_at_p1,
-        SimulationContext *ctx)
+    TotalForceResult maybeLogPairDetailsWhenClose(PairForceInputs &pfi)
     {
+        // Calculate particle velocities and Planck energies
+        double v1_len = magnitude(pfi.p1.vel);
+        double v2_len = magnitude(pfi.p2.vel);
 
-        if (ctx->particles.size() > 8)
-            return;
-
-        int idx1 = p1.index;
-        int idx2 = p2.index;
-
-        constexpr double FEMTOMETER = 1e-15; // meters
-        bool should_log = dist < FEMTOMETER;
-
-        // Check velocity > speed of light for both particles
-        double v1_len = magnitude(p1.vel);
-        double v2_len = magnitude(p2.vel);
-        should_log = (v1_len > C * 100) || should_log;
-        should_log = (v2_len > C * 100) || should_log;
-
-        // Check if either particle reached 90% speed of light (singularity avoidance threshold)
-        bool p1_reached_threshold = !p1.has_logged_90_percent_c && (v1_len >= SPEED_THRESHOLD);
-        bool p2_reached_threshold = !p2.has_logged_90_percent_c && (v2_len >= SPEED_THRESHOLD);
-        should_log = p1_reached_threshold || p2_reached_threshold || should_log;
-
-        // Calculate Planck energy level (mvr / ℏ) for both particles
-        double p1_pos_len = magnitude(p1.pos);
-        double p2_pos_len = magnitude(p2.pos);
-        double p1_mvr = p1.mass * v1_len * p1_pos_len;
-        double p2_mvr = p2.mass * v2_len * p2_pos_len;
+        double p1_pos_len = magnitude(pfi.p1.pos);
+        double p2_pos_len = magnitude(pfi.p2.pos);
+        double p1_mvr = pfi.p1.mass * v1_len * p1_pos_len;
+        double p2_mvr = pfi.p2.mass * v2_len * p2_pos_len;
         float p1_planck = static_cast<float>((p1_mvr / PLANK) * 100.0);
         float p2_planck = static_cast<float>((p2_mvr / PLANK) * 100.0);
 
-        // Check for high Planck energy (quantum boundary violation)
+        // Check threshold conditions
         constexpr float PLANCK_THRESHOLD = 100.0;
-        bool p1_planck_exceeded = !p1.has_logged_planck_threshold && (p1_planck > PLANCK_THRESHOLD);
-        bool p2_planck_exceeded = !p2.has_logged_planck_threshold && (p2_planck > PLANCK_THRESHOLD);
-        should_log = p1_planck_exceeded || p2_planck_exceeded || should_log;
+        bool p1_reached_v_threshold = !pfi.p1.has_logged_90_percent_c && (v1_len >= SPEED_THRESHOLD);
+        bool p2_reached_v_threshold = !pfi.p2.has_logged_90_percent_c && (v2_len >= SPEED_THRESHOLD);
+        bool p1_planck_exceeded = !pfi.p1.has_logged_planck_threshold && (p1_planck > PLANCK_THRESHOLD);
+        bool p2_planck_exceeded = !pfi.p2.has_logged_planck_threshold && (p2_planck > PLANCK_THRESHOLD);
 
-        // How force is used in calcPairForces():
-        // Copied below so that we use the forces correctly.
+        // Calculate total forces on each particle
+        TotalForceResult forces = calculateTotalForces(pfi);
 
-        // Use of p1.B_field incorrect.
-        //         p1.B_field += B_total_from_p2_at_p1;
-        //         p2.B_field += B_total_from_p1_at_p2;
+        // Calculate force changes from previous timestep
+        ForceChangeResult f_changes = calculateForceChanges(pfi, forces);
 
-        // Track force sources for visualization
-        // Vec3 force_on_p1 = e_force_vec * -1.0;
-        // Vec3 force_on_p2 = e_force_vec;
-
-        // p1.dipole_dipole_force -= dipole_dipole_force_on_p2;
-        // p2.dipole_dipole_force += dipole_dipole_force_on_p2;
-
-        // p1.dipole_with_moving_charge_forces += dipole_force_on_p1_from_p2_moving_charge;
-        // p2.dipole_with_moving_charge_forces -= dipole_force_on_p1_from_p2_moving_charge;
-
-        Vec3 p1_lorentz_force = p1.charge * cross(p1.vel, B_total_from_p2_at_p1);
-        Vec3 p2_lorentz_force = p2.charge * cross(p2.vel, B_total_from_p1_at_p2);
-        Vec3 p1_total_force_vec = (e_force_vec * -1.0) - dipole_dipole_force_on_p2 + dipole_force_on_p1_from_p2_moving_charge + p1_lorentz_force;
-        Vec3 p2_total_force_vec = (e_force_vec * +1.0) + dipole_dipole_force_on_p2 - dipole_force_on_p1_from_p2_moving_charge + p2_lorentz_force;
-        double p1_tot_f = magnitude(p1_total_force_vec);
-        double p2_tot_f = magnitude(p2_total_force_vec);
-        double p1_tot_f_p;
-        double p2_tot_f_p;
-        double p1_force_change;
-        double p2_force_change;
-        double p1_angle_change_deg = 0.0;
-        double p2_angle_change_deg = 0.0;
-
-        static double prev_total_force[8][8];
-        static Vec3 prev_force_direction[8][8];
-
-        if (ctx->n_time_steps > 0)
-        {
-            p1_tot_f_p = prev_total_force[idx1][idx2];
-            p2_tot_f_p = prev_total_force[idx2][idx1];
-
-            p1_force_change = ((p1_tot_f - p1_tot_f_p) / p1_tot_f) * 100;
-            p2_force_change = ((p2_tot_f - p2_tot_f_p) / p2_tot_f) * 100;
-
-            constexpr double FORCE_CHANGE_THRESHOLD = 50; // If greater than 50% force change then log
-
-            should_log = (p1_force_change > FORCE_CHANGE_THRESHOLD && dist < 5e-15) || should_log;
-            should_log = (p2_force_change > FORCE_CHANGE_THRESHOLD && dist < 5e-15) || should_log;
-
-            // Check for direction changes
-            constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 25.0;
-
-            // Check p1 direction change
-            Vec3 prev_p1_dir = prev_force_direction[idx1][idx2];
-            Vec3 curr_p1_dir = normalize(p1_total_force_vec);
-
-            double cos_angle = dot(prev_p1_dir, curr_p1_dir);
-            // Clamp to [-1, 1] to avoid numerical issues with acos
-            cos_angle = std::max(-1.0, std::min(1.0, cos_angle));
-            double angle_change_rad = std::acos(cos_angle);
-            p1_angle_change_deg = angle_change_rad * (180.0 / PI);
-
-            if (p1_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG && dist < 5e-15)
-            {
-                should_log = true;
-            }
-
-            // Check p2 direction change
-            Vec3 prev_p2_dir = prev_force_direction[idx2][idx1];
-            Vec3 curr_p2_dir = normalize(p2_total_force_vec);
-
-            if (magnitude_sq(prev_p2_dir) > 1e-30)
-            {
-                double cos_angle = dot(prev_p2_dir, curr_p2_dir);
-                cos_angle = std::max(-1.0, std::min(1.0, cos_angle));
-                double angle_change_rad = std::acos(cos_angle);
-                p2_angle_change_deg = angle_change_rad * (180.0 / PI);
-
-                if (p2_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG && dist < 5e-15)
-                {
-                    should_log = true;
-                }
-            }
-        }
+        // Determine if we should log
+        bool should_log = shouldLogPairAnomalies(pfi, v1_len, v2_len,
+                                                 p1_reached_v_threshold, p2_reached_v_threshold,
+                                                 p1_planck_exceeded, p2_planck_exceeded,
+                                                 f_changes);
 
         if (should_log)
         {
-            // Mark that we've logged the 90% c threshold for particles that triggered it
-            if (p1_reached_threshold)
+            std::ostringstream text;
+
+            // Format threshold warnings and update flags
+            formatThresholdWarnings(text, pfi, v1_len, v2_len, p1_planck, p2_planck,
+                                    p1_reached_v_threshold, p2_reached_v_threshold,
+                                    p1_planck_exceeded, p2_planck_exceeded);
+
+            // Format detailed pair log
+            formatDetailedPairLog(text, pfi, v1_len, v2_len, p1_planck, p2_planck, forces, f_changes);
+
+            // Write to detailed log file
+            writePhysicsDetailedLog(text.str(), *pfi.ctx);
+
+            // Write to console if threshold crossed
+            if (p1_planck_exceeded || p1_reached_v_threshold || p2_planck_exceeded || p2_reached_v_threshold)
             {
-                p1.has_logged_90_percent_c = true;
-                std::cout << "🚨 SPEED THRESHOLD: " << p1.short_name
-                          << " reached " << std::fixed << std::setprecision(2)
-                          << (v1_len / C * 100.0) << "% of speed of light"
-                          << " (v = " << std::scientific << std::setprecision(3) << v1_len << " m/s)\n"
-                          << std::flush;
+                cout << text.str() << "\n";
             }
-            if (p2_reached_threshold)
-            {
-                p2.has_logged_90_percent_c = true;
-                std::cout << "🚨 SPEED THRESHOLD: " << p2.short_name
-                          << " reached " << std::fixed << std::setprecision(2)
-                          << (v2_len / C * 100.0) << "% of speed of light"
-                          << " (v = " << std::scientific << std::setprecision(3) << v2_len << " m/s)\n"
-                          << std::flush;
-            }
-            if (p1_planck_exceeded)
-            {
-                p1.has_logged_planck_threshold = true;
-                std::cout << "⚛️  PLANCK THRESHOLD: " << p1.short_name
-                          << " exceeded quantum boundary (ℏ = " << std::fixed << std::setprecision(1)
-                          << p1_planck << "%)\n"
-                          << std::flush;
-            }
-            if (p2_planck_exceeded)
-            {
-                p2.has_logged_planck_threshold = true;
-                std::cout << "⚛️  PLANCK THRESHOLD: " << p2.short_name
-                          << " exceeded quantum boundary (ℏ = " << std::fixed << std::setprecision(1)
-                          << p2_planck << "%)\n"
-                          << std::flush;
-            }
+        }
+        return forces;
+    }
 
-            // Use pre-calculated distance traveled from previous timestep
-            // (computed in calcEnergyForParticle and stored in dist_traveled_prev_step)
-            double p1_dist_trav = p1.dist_traveled_prev_step;
-            double p2_dist_trav = p2.dist_traveled_prev_step;
-            double dt = ctx->time_step_duration;
+    void maybeLogPairDetails(PairForceInputs &pfi)
+    {
+        if (pfi.ctx->particles.size() > 8)
+            return;
 
-            float p1_q_perc = (p1.charge / E_CHARGE) * 100.0f;
-            float p2_q_perc = (p2.charge / E_CHARGE) * 100.0f;
+        TotalForceResult forces;
 
-            // Calculate force direction relative to position (radial vs tangential)
-            // Positive = repulsive/outward, Negative = attractive/inward, ~0 = tangential
-            double p1_force_pos_dot = dot(normalize(p1.pos), normalize(p1_total_force_vec));
-            double p2_force_pos_dot = dot(normalize(p2.pos), normalize(p2_total_force_vec));
-
-            using std::fixed;
-            using std::scientific;
-
-            std::ostringstream detail;
-            detail.imbue(std::locale("")); // Enable thousands separator for readability
-            detail << p1.short_name << "↔" << p2.short_name
-                   << scientific << setprecision(2) << enable_plain_vec_format
-                   << " near " << dist
-                   << " ⚡" << setw(7) << fixed << p1_q_perc << "  v " << setw(5) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
-                   << " ⚡" << setw(7) << fixed << p2_q_perc << "  v " << setw(5) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific
-                   << "  " << p1.short_name << " 💪 " << p1_tot_f << scientific << "  Δ ∠ " << fixed << setw(5) << p1_angle_change_deg << " °  ∠ " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
-                   << "  " << p2.short_name << " 💪 " << p2_tot_f << scientific << "  Δ ∠ " << fixed << setw(5) << p2_angle_change_deg << " °  ∠ " << fixed << std::showpos << p2_force_pos_dot << std::noshowpos << scientific
-                   << "  E " << magnitude(e_force_vec)
-                   << "  Dd " << magnitude(dipole_dipole_force_on_p2)
-                   << "  D mov " << magnitude(dipole_force_on_p2_from_p1_moving_charge) << " " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
-                   << "  Lor " << magnitude(p1_lorentz_force) << " " << magnitude(p2_lorentz_force)
-                   << "   dt " << dt << "  " << setw(11) << ctx->n_time_steps
-
-                   << "\n";
-            writePhysicsDetailedLog(detail.str(), *ctx);
+        if (pfi.dist < 5e-15)
+        {
+            forces = maybeLogPairDetailsWhenClose(pfi);
+        }
+        else
+        {
+            forces = calculateTotalForces(pfi);
         }
 
-        prev_total_force[idx1][idx2] = p1_tot_f;
-        prev_total_force[idx2][idx1] = p2_tot_f;
-
-        prev_force_direction[idx1][idx2] = normalize(p1_total_force_vec);
-        prev_force_direction[idx2][idx1] = normalize(p2_total_force_vec);
+        // Update force history for next comparison
+        int idx1 = pfi.p1.index;
+        int idx2 = pfi.p2.index;
+        prev_total_force[idx1][idx2] = forces.p1_total_f_len;
+        prev_total_force[idx2][idx1] = forces.p2_total_f_len;
+        prev_force_direction[idx1][idx2] = normalize(forces.p1_total_f_vec);
+        prev_force_direction[idx2][idx1] = normalize(forces.p2_total_f_vec);
     }
 
     /*
@@ -829,6 +921,7 @@ namespace
     */
     double calcPairForces(Particle &p1, Particle &p2, SimulationContext *ctx)
     {
+        PairForceInputs pfi(p1, p2, ctx);
         Vec3 dist_vec = p2.pos - p1.pos;
         double distance_len_sq = magnitude_sq(dist_vec);
 
@@ -839,16 +932,17 @@ namespace
         double dist_len_sq_safe = distance_len_sq + FORCE_SOFTENING_FACTOR_SQ;
         double dist_len_safe = std::sqrt(dist_len_sq_safe);
         Vec3 unit_dist_vec = dist_vec / dist_len_safe;
+        pfi.dist = dist_len_safe;
 
         double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_len_sq_safe;
-        Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
+        pfi.e_force_vec = unit_dist_vec * e_force_scalar;
 
-        p1.e_force -= e_force_vec;
-        p2.e_force += e_force_vec;
+        p1.e_force -= pfi.e_force_vec;
+        p2.e_force += pfi.e_force_vec;
 
         // Track force sources for visualization
-        Vec3 force_on_p1 = e_force_vec * -1.0;
-        Vec3 force_on_p2 = e_force_vec;
+        Vec3 force_on_p1 = pfi.e_force_vec * -1.0;
+        Vec3 force_on_p2 = pfi.e_force_vec;
         // Force on p1 comes FROM p2
         if (p2.type == PROTON)
         {
@@ -906,10 +1000,10 @@ namespace
         Vec3 net_dipole_components = dipole_component_1 + dipole_component_2 +
                                      dipole_component_3 + dipole_component_4;
 
-        Vec3 dipole_dipole_force_on_p2 = net_dipole_components * dipole_force_prefactor;
+        pfi.dip_dip_f_on_p2 = net_dipole_components * dipole_force_prefactor;
 
-        p1.dipole_dipole_force -= dipole_dipole_force_on_p2;
-        p2.dipole_dipole_force += dipole_dipole_force_on_p2;
+        p1.dipole_dipole_force -= pfi.dip_dip_f_on_p2;
+        p2.dipole_dipole_force += pfi.dip_dip_f_on_p2;
 
         /*
             MAGNETIC INTERACTION 2 and 3 of 4: DIPOLE ↔ MOVING CHARGE B-FIELD
@@ -946,22 +1040,22 @@ namespace
         Vec3 mu2_cross_v1 = cross(p2_dipole_moment, p1.vel);
         double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec);
         double charge_field_coeff_p1 = K_MAGNETIC * p1.charge * inverse_softened_distance_cubed;
-        Vec3 dipole_force_on_p2_from_p1_moving_charge =
+        pfi.dip_f_on_p2_from_p1_moving_q =
             (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_field_coeff_p1;
 
-        p2.dipole_with_moving_charge_forces += dipole_force_on_p2_from_p1_moving_charge;
-        p1.dipole_with_moving_charge_forces -= dipole_force_on_p2_from_p1_moving_charge;
+        p2.dipole_with_moving_charge_forces += pfi.dip_f_on_p2_from_p1_moving_q;
+        p1.dipole_with_moving_charge_forces -= pfi.dip_f_on_p2_from_p1_moving_q;
 
         // Force on p1's dipole from p2's moving charge B-field
         Vec3 unit_vec_from_p2_to_p1 = -1.0 * unit_dist_vec;
         Vec3 mu1_cross_v2 = cross(p1_dipole_moment, p2.vel);
         double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_vec_from_p2_to_p1);
         double charge_field_coeff_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
-        Vec3 dipole_force_on_p1_from_p2_moving_charge =
+        pfi.dip_f_on_p1_from_p2_moving_q =
             (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
 
-        p1.dipole_with_moving_charge_forces += dipole_force_on_p1_from_p2_moving_charge;
-        p2.dipole_with_moving_charge_forces -= dipole_force_on_p1_from_p2_moving_charge;
+        p1.dipole_with_moving_charge_forces += pfi.dip_f_on_p1_from_p2_moving_q;
+        p2.dipole_with_moving_charge_forces -= pfi.dip_f_on_p1_from_p2_moving_q;
 
         /*
             MAGNETIC INTERACTIONS 4 of 4: MOVING CHARGES ↔ MAGNETIC FIELDS
@@ -999,8 +1093,8 @@ namespace
                                            cross(p1.vel, unit_dist_vec);
 
         // Total B-field at p2 from p1 (both dipole and moving charge contributions)
-        Vec3 B_total_from_p1_at_p2 = B_dipole_from_p1_at_p2 + B_biot_savart_from_p1_at_p2;
-        p2.B_field += B_total_from_p1_at_p2;
+        pfi.B_total_from_p1_at_p2 = B_dipole_from_p1_at_p2 + B_biot_savart_from_p1_at_p2;
+        p2.B_field += pfi.B_total_from_p1_at_p2;
 
         // B-field at p1's location from p2's dipole
         Vec3 dipole_field_projection_from_p2 = 3.0 * p2_moment_dot_rhat * unit_vec_from_p2_to_p1;
@@ -1012,45 +1106,43 @@ namespace
                                            cross(p2.vel, unit_vec_from_p2_to_p1);
 
         // Total B-field at p1 from p2 (both dipole and moving charge contributions)
-        Vec3 B_total_from_p2_at_p1 = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
-        p1.B_field += B_total_from_p2_at_p1;
-
-        // Detailed logging (optional)
-#if used
-        if (ctx.log_magnet_details.load())
-        {
-            std::ostringstream detail;
-            detail << "mag-detail pair "
-                   << p1.type_str << p1.index << "↔" << p2.type_str << p2.index
-                   << std::scientific << std::setprecision(2) << enable_plain_vec_format
-                   << "\n  Distance: " << std::sqrt(dist_len_sq_safe)
-                   << "\n  μ₁: " << magnitude(p1_dipole_moment) << " ⮕" << p1_dipole_moment
-                   << "\n  μ₂: " << magnitude(p2_dipole_moment) << " ⮕" << p2_dipole_moment
-                   << "\n  [1] Dipole↔Dipole force on p2: " << magnitude(dipole_dipole_force_on_p2)
-                   << " ⮕" << dipole_dipole_force_on_p2
-                   << "\n  [2] Dipole-p2 ← Moving-charge-p1: " << magnitude(dipole_force_on_p2_from_p1_moving_charge)
-                   << " ⮕" << dipole_force_on_p2_from_p1_moving_charge
-                   << "\n  [2] Dipole-p1 ← Moving-charge-p2: " << magnitude(dipole_force_on_p1_from_p2_moving_charge)
-                   << " ⮕" << dipole_force_on_p1_from_p2_moving_charge
-                   << "\n  [3,4] B-field at p2 (dipole): " << magnitude(B_dipole_from_p1_at_p2)
-                   << " ⮕" << B_dipole_from_p1_at_p2
-                   << "\n  [3,4] B-field at p2 (Biot-Savart): " << magnitude(B_biot_savart_from_p1_at_p2)
-                   << " ⮕" << B_biot_savart_from_p1_at_p2
-                   << "\n  [3,4] B-field at p2 (total): " << magnitude(B_total_from_p1_at_p2)
-                   << " ⮕" << B_total_from_p1_at_p2
-                   << "\n  steps: " << ctx.n_time_steps.load() << "\n";
-            writePhysicsDetailedLog(detail.str());
-        }
-#endif
+        pfi.B_total_from_p2_at_p1 = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
+        p1.B_field += pfi.B_total_from_p2_at_p1;
 
         // Log details near singularities
-        maybeLogPairDetails(p1, p2, dist_len_safe, e_force_vec, dipole_dipole_force_on_p2,
-                            dipole_force_on_p2_from_p1_moving_charge,
-                            dipole_force_on_p1_from_p2_moving_charge,
-                            B_total_from_p1_at_p2,
-                            B_total_from_p2_at_p1,
-                            ctx);
+        maybeLogPairDetails(pfi);
         return distance_len_sq;
+    }
+
+    void applyEnergyClamping(Particle &p, SimulationContext &ctx)
+    {
+        return;
+        if (p.type == ELECTRON)
+        {
+            // Energy calculations and clamping
+            double ke = 0.5 * p.mass * magnitude_sq(p.vel);
+            double total_energy = ke;
+            double pe = 0;
+            double r = magnitude(p.pos);
+            if (r > R0_POTENTIAL_WELL)
+            {
+                pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) *
+                     (1.0 / R0_POTENTIAL_WELL - 1.0 / r);
+                total_energy += pe;
+
+                // Energy clamping to prevent escape
+                if (dot(p.pos, p.vel) > 0.0)
+                {
+                    if (total_energy > CLAMP_TOTAL_ENERGY)
+                    {
+                        Vec3 old_vel = p.vel;
+                        p.vel = p.vel * 0.8;
+                        p.clamped = true;
+                        logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);
+                    }
+                }
+            }
+        }
     }
 
     void calcEnergyForParticle(Particle &p, SimulationContext &ctx, double dt)
@@ -1159,33 +1251,7 @@ namespace
             p.precision_loss_since_last_log = true; // Sticky flag - only cleared by interval logger
         }
 
-        // Energy calculations and clamping
-        double ke = 0.5 * p.mass * magnitude_sq(p.vel);
-        double total_energy = ke;
-        double pe = 0;
-
-        if (p.type == ELECTRON)
-        {
-            double r = magnitude(p.pos);
-            if (r > R0_POTENTIAL_WELL)
-            {
-                pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) *
-                     (1.0 / R0_POTENTIAL_WELL - 1.0 / r);
-                total_energy += pe;
-
-                // Energy clamping to prevent escape
-                if (dot(p.pos, p.vel) > 0.0)
-                {
-                    if (total_energy > CLAMP_TOTAL_ENERGY)
-                    {
-                        Vec3 old_vel = p.vel;
-                        p.vel = p.vel * 0.8;
-                        p.clamped = true;
-                        logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);
-                    }
-                }
-            }
-        }
+        applyEnergyClamping(p, ctx);
     }
 
 } // namespace

@@ -80,5 +80,10 @@ void saveScreenshotFromImageData(vtkImageData *imageData, SimulationContext &ctx
     writer->SetInputData(imageData);
     writer->Write();
 
-    std::cout << "Screenshot saved from buffer: " << filename << std::endl;
+    static int screenshot_reported = false;
+    if (!screenshot_reported)
+    {
+        std::cout << "Screenshot saved from buffer: " << filename << std::endl;
+        screenshot_reported = true;
+    }
 }

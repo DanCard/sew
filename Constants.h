@@ -26,6 +26,6 @@ constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = 1e-28;       // m^2
 
 constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true; // When true, seed particle phases at 0 or π instead of random.
 
-constexpr int DEFAULT_LOG_INTERVAL_S = 1;
+constexpr int DEFAULT_LOG_INTERVAL_S = 5;
 constexpr int DEFAULT_LOG_INTERVAL_MS = DEFAULT_LOG_INTERVAL_S * 1000.0;
 constexpr double FASTEST_LOG_INTERVAL_MS = 100.0; // Shortest duration between interval logs (max frequency = 10 Hz)
