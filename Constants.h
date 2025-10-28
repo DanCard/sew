@@ -17,15 +17,18 @@ constexpr double SPEED_THRESHOLD = 0.9 * C;    // 90% of speed of light (m/s)
 // Set to 0 if you need to compute magnetic dipole orientation in the physics thread instead of the render thread.
 #define CALCULATE_MAGNET_DIR_IN_RENDER_THREAD 1
 
-constexpr double F_ELECTRON = 1.235674E20;                        // Hz
-constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON); // Hz
-constexpr double DEFAULT_TIME_STEP = 1e-29;                       // seconds
-constexpr double SLOW_TIME_STEP = DEFAULT_TIME_STEP * 0.1;        // Reduced timestep when particles are very close
-constexpr double EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ = 2e-29;    // m^2
-constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = 1e-28;       // m^2
+// Set to 1 to enable render performance profiling (logs to logs/render-profile.log every 2 seconds)
+#define ENABLE_RENDER_PROFILING 0
+
+constexpr double F_ELECTRON = 1.235674E20;                             // Hz
+constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);      // Hz
+constexpr double DEFAULT_TIME_STEP = 1e-29;                            // seconds
+constexpr double SLOW_TIME_STEP = DEFAULT_TIME_STEP * 0.1;             // Reduced timestep when particles are very close
+constexpr double EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ = 3e-15 * 3e-15; // m^2
+constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = 5e-15 * 5e-15;    // m^2
 
 constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true; // When true, seed particle phases at 0 or π instead of random.
 
-constexpr int DEFAULT_LOG_INTERVAL_S = 5;
+constexpr int DEFAULT_LOG_INTERVAL_S = 1;
 constexpr int DEFAULT_LOG_INTERVAL_MS = DEFAULT_LOG_INTERVAL_S * 1000.0;
 constexpr double FASTEST_LOG_INTERVAL_MS = 100.0; // Shortest duration between interval logs (max frequency = 10 Hz)

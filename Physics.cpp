@@ -779,10 +779,10 @@ namespace
 
         text.imbue(std::locale(""));
         text << pfi.p1.short_name << "↔" << pfi.p2.short_name
-             << scientific << setprecision(2) << enable_plain_vec_format
+             << scientific << setprecision(3) << enable_plain_vec_format
              << " near " << pfi.dist
-             << " ⚡" << setw(7) << fixed << p1_q_perc << "  v " << setw(5) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
-             << " ⚡" << setw(7) << fixed << p2_q_perc << "  v " << setw(5) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific
+             << " ⚡" << setw(7) << fixed << p1_q_perc << "  v " << setw(6) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
+             << " ⚡" << setw(7) << fixed << p2_q_perc << "  v " << setw(6) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific << setprecision(3)
              << "  " << pfi.p1.short_name << " 💪 " << forces.p1_total_f_len << scientific << "  Δ ∠ " << fixed << setw(5) << f_changes.p1_angle_change_deg << " °  ∠ " << fixed << showpos << p1_force_pos_dot << noshowpos << scientific
              << "  " << pfi.p2.short_name << " 💪 " << forces.p2_total_f_len << scientific << "  Δ ∠ " << fixed << setw(5) << f_changes.p2_angle_change_deg << " °  ∠ " << fixed << showpos << p2_force_pos_dot << noshowpos << scientific
              << "  E " << magnitude(pfi.e_force_vec)

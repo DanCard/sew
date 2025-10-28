@@ -106,6 +106,7 @@ namespace
     constexpr double MAGNET_DIR_MAX_DELTA_RAD = PI / 180.0;
 #endif
 
+#if ENABLE_RENDER_PROFILING
     std::ofstream &renderProfileLogStream()
     {
         static std::ofstream stream;
@@ -127,6 +128,7 @@ namespace
         stream << text;
         stream.flush();
     }
+#endif
 
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
     Vec3 safeNormalize(const Vec3 &v, const Vec3 &fallback)
@@ -253,16 +255,20 @@ namespace
 
 void updateParticleActors(SimulationContext *ctx)
 {
+#if ENABLE_RENDER_PROFILING
     using Clock = std::chrono::steady_clock;
     const auto frame_start = Clock::now();
     double frame_worst_particle_us = 0.0;
     size_t frame_worst_particle_idx = 0;
     ParticleType frame_worst_particle_type = ELECTRON;
+#endif
 
     const bool show_source_force_arrows = ctx->show_source_force_arrows.load();
     for (size_t i = 0; i < ctx->particles.size(); ++i)
     {
+#if ENABLE_RENDER_PROFILING
         const auto particle_start = Clock::now();
+#endif
         auto &p = ctx->particles[i];
 #if CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
         updateMagnetDirectionDuringRender(p);
@@ -437,6 +443,7 @@ void updateParticleActors(SimulationContext *ctx)
             }
         }
 
+#if ENABLE_RENDER_PROFILING
         const auto particle_end = Clock::now();
         const double particle_us = std::chrono::duration<double, std::micro>(particle_end - particle_start).count();
         if (particle_us > frame_worst_particle_us)
@@ -445,8 +452,10 @@ void updateParticleActors(SimulationContext *ctx)
             frame_worst_particle_idx = i;
             frame_worst_particle_type = p.type;
         }
+#endif
     }
 
+#if ENABLE_RENDER_PROFILING
     const auto frame_end = Clock::now();
     const double frame_ms = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
 
@@ -491,6 +500,7 @@ void updateParticleActors(SimulationContext *ctx)
         worst_particle_type = ELECTRON;
         last_profile_report = frame_end;
     }
+#endif
 }
 
 void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx)
