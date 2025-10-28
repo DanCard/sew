@@ -23,7 +23,7 @@
 
 void handlePeriodicScreenshot(SimulationContext *ctx)
 {
-    constexpr int SCREENSHOT_INTERVAL_SECONDS = 10;
+    constexpr int SCREENSHOT_INTERVAL_SECONDS = 5;
 
     auto now = std::chrono::steady_clock::now();
     auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - ctx->last_screenshot_time).count();
@@ -72,18 +72,17 @@ void handlePeriodicLogging(SimulationContext *ctx)
 
     auto now = std::chrono::steady_clock::now();
     constexpr double FAST_INTERVAL_RATIO = 0.05; // 500ms when close (500ms = 10000ms * 0.05)
-    constexpr double MIN_LOG_INTERVAL_MS = 200.0;
 
     double base_log_interval_ms = ctx->base_log_interval_ms.load();
-    if (base_log_interval_ms < MIN_LOG_INTERVAL_MS)
+    if (base_log_interval_ms < FASTEST_LOG_INTERVAL_MS)
     {
-        base_log_interval_ms = MIN_LOG_INTERVAL_MS;
+        base_log_interval_ms = FASTEST_LOG_INTERVAL_MS;
     }
 
     double fast_log_interval_ms = base_log_interval_ms * FAST_INTERVAL_RATIO;
-    if (fast_log_interval_ms < MIN_LOG_INTERVAL_MS)
+    if (fast_log_interval_ms < FASTEST_LOG_INTERVAL_MS)
     {
-        fast_log_interval_ms = MIN_LOG_INTERVAL_MS;
+        fast_log_interval_ms = FASTEST_LOG_INTERVAL_MS;
     }
 
     double current_log_interval_ms = base_log_interval_ms;

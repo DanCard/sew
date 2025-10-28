@@ -147,7 +147,6 @@ void KeyPressInteractorStyle::OnKeyPress()
 {
     constexpr double TIME_STEP_ADJUST_FACTOR = 2;
     constexpr double LOG_INTERVAL_ADJUST_FACTOR = 1.25;
-    constexpr double MIN_LOG_INTERVAL_MS = 200.0;
     constexpr double MAX_LOG_INTERVAL_MS = 120.0 * 1000.0;
     if (!context)
     {
@@ -310,9 +309,9 @@ void KeyPressInteractorStyle::OnKeyPress()
     {
         double interval_ms = context->base_log_interval_ms.load();
         interval_ms /= LOG_INTERVAL_ADJUST_FACTOR;
-        if (interval_ms < MIN_LOG_INTERVAL_MS)
+        if (interval_ms < FASTEST_LOG_INTERVAL_MS)
         {
-            interval_ms = MIN_LOG_INTERVAL_MS;
+            interval_ms = FASTEST_LOG_INTERVAL_MS;
         }
         context->base_log_interval_ms.store(interval_ms);
         std::cout << "\n>>> LOGGING INTERVAL DECREASED TO " << static_cast<int>(interval_ms)

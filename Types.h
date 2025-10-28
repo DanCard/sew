@@ -70,15 +70,17 @@ struct Particle
     double magnet_strength = 0.0; // Magnetic momement strength.  Sinusoidal between 0 and 2 bohr magneton.
 
     // Below used for logging.
-    bool clamped = false; // Did we lower the total energy?
-    int n_clamped = 0;    // Number of times we clamped between periodic logging.
+    bool clamped = false;                      // Did we lower the total energy?
+    double dist_traveled_prev_step = 0.0;      // Distance traveled in previous timestep
+    double dist_traveled_since_last_log = 0.0; // Accumulated distance since last interval log
 
     // Precision loss tracking (two separate flags with different lifecycles):
     bool precision_loss_since_last_log = false; // Sticky flag: Set when precision_loss_this_step occurs, only cleared by interval logger
     bool precision_loss_prev_step = false;      // Per-step flag: Recalculated fresh each physics step, used by maybeLogPairDetails()
 
-    double max_energy = 0.0; // Max energy calculated between a logging interval.
-    double min_energy = 100;
+    // Speed threshold tracking
+    bool has_logged_90_percent_c = false;     // Track if we've logged reaching 90% speed of light
+    bool has_logged_planck_threshold = false; // Track if we've logged exceeding Planck energy threshold (mvr/ℏ > 100)
 
     vtkSmartPointer<vtkLODActor> actor;
     vtkSmartPointer<vtkTransform> actor_transform;
@@ -116,7 +118,7 @@ struct SimulationContext
     std::atomic<long> n_time_steps{0};           // Total number of time steps.  For logging and or debug.
     std::atomic<long> time_steps_this_frame{0};  // For logging and or debug.
     std::atomic<long> num_detailed_file_logs{0}; // Number of times we emitted detailed magnetic logging.
-    std::atomic<bool> dynamic_logging_enabled{false};
+    std::atomic<bool> dynamic_logging_enabled{true};
     // Used when we want extra logging if particles are close
     std::atomic<double> min_particle_dist_sq{0.0};
     std::atomic<size_t> closest_particle_idx1{0};        // When particles are close we lower delta time to lower simulation error
@@ -128,7 +130,7 @@ struct SimulationContext
     std::atomic<int> current_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
     std::atomic<bool> show_source_force_arrows{false};
     std::atomic<bool> should_save_error_screenshot{false}; // Set by physics thread when hitting error condition
-    double sum_of_proton_charges; // Equals: num_electrons * E_CHARGE;
+    double sum_of_proton_charges;                          // Equals: num_electrons * E_CHARGE;
 
     // VTK UI state
     vtkRenderer *renderer = nullptr;

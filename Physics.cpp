@@ -31,7 +31,7 @@ constexpr double CLAMP_TOTAL_ENERGY = 1e-10; // Trial and error
 static std::string format_exp(double val)
 {
     std::ostringstream oss;
-    oss << std::scientific << std::setprecision(2) << val;
+    oss << std::scientific << std::setprecision(1) << val;
     std::string str = oss.str();
     size_t e_pos = str.find('e');
     if (e_pos != std::string::npos && e_pos + 2 < str.length())
@@ -112,6 +112,7 @@ namespace
         stream.flush();
     }
 
+#if used
     void triggerDebuggerBreak()
     {
 #if defined(_MSC_VER)
@@ -122,6 +123,7 @@ namespace
         std::raise(SIGABRT);
 #endif
     }
+#endif
 
     void writePhysicsDetailedLog(const std::string &text, SimulationContext &ctx)
     {
@@ -131,11 +133,11 @@ namespace
             return;
         stream << text;
         stream.flush();
-        if (ctx.num_detailed_file_logs > 50 * 1000)
+        if (ctx.num_detailed_file_logs > 100 * 1000)
         {
             std::cout << "\n"
                       << text;
-            std::cout << "\n50K lines written to detailed log.  Requesting error screenshot and stopping.\n\n"
+            std::cout << "\n100K lines written to detailed log.  Requesting error screenshot and stopping.\n\n"
                       << std::flush;
             ctx.should_save_error_screenshot = true;
             ctx.run_physics_calc_thread = false;
@@ -254,6 +256,16 @@ namespace
         appendLines(header.str());
     }
 
+    void logDistanceTraveled(const Particle &p)
+    {
+        std::ostringstream dist_stream;
+        dist_stream << std::scientific << std::setprecision(1)
+                    << "  👣 " << format_exp(p.dist_traveled_since_last_log)
+                    << "  👣 " << format_exp(p.dist_traveled_prev_step);
+
+        appendLines(dist_stream.str());
+    }
+
     void logForces(const Particle &p, bool show_vec_details)
     {
         auto append_force_entry = [&](const std::string &label, const Vec3 &vec) -> double
@@ -282,7 +294,7 @@ namespace
             std::ostringstream angles;
             angles << std::fixed << std::setprecision(0)
                    << " ang " << std::setw(4) << azimuth_deg << "/" << std::setw(4) << elevation_deg
-                   << std::scientific << std::setprecision(2);
+                   << std::scientific << std::setprecision(1);
             file_line_g << angles.str();
             if (show_vec_details)
                 cons_line_g << angles.str();
@@ -295,10 +307,10 @@ namespace
         }
 
         // Log Coulomb force details
-        append_force_entry("elF", p.electric_force_log);
+        append_force_entry("E", p.electric_force_log);
 
         // Log magnetic force details
-        append_force_entry("dipo", p.dipole_dipole_force_log);
+        append_force_entry("dd", p.dipole_dipole_force_log);
         append_force_entry("dimo", p.dipole_with_moving_charge_forces_log);
         append_force_entry("move", p.lorentz_force_log);
 
@@ -363,8 +375,8 @@ namespace
              << " ke " << ke
              << " pe " << pe
              << " te " << energy << (p.clamped ? " >" : "  ")
-             << " ℏ " << std::fixed << std::setw(3) << std::setprecision(0) << planck
-             << std::scientific << std::setprecision(2);
+             << " ℏ " << std::fixed << std::setw(4) << std::setprecision(0) << planck
+             << std::scientific << std::setprecision(1);
 
         file_line_g << e_os.str();
         cons_line_g << e_os.str();
@@ -391,12 +403,12 @@ namespace
 
         // Energy highlight marker
         std::ostringstream highlight;
-        highlight << (idx == prev_highest_energy_idx ? " 🚀 " : "   ");
+        highlight << (idx == prev_highest_energy_idx ? " 🚀 " : "    ");
         appendLines(highlight.str());
 
         // Nearest neighbor info
         std::ostringstream near_info;
-        near_info << " Near " << std::setprecision(2) << std::setw(7)
+        near_info << " Near " << std::setprecision(1) << std::setw(7)
                   << std::sqrt(min_dist_sq) << " to "
                   << ctx.particles[nearest_idx].type_str + std::to_string(nearest_idx);
         appendLines(near_info.str());
@@ -503,6 +515,7 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         auto &p = ctx.particles[i];
 
         logParticleHeader(p, i);        // Log particle header (type, index, charge)
+        logDistanceTraveled(p);         // Log distance traveled since last log and in previous step
         logForces(p, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
 
         logPosAndRadius(p); // Log kinematics (position, velocity)
@@ -520,11 +533,10 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
         writeAllParticleLog(file_line_str);
         std::cout << cons_line_str << std::flush;
 
-        // Reset per-logging-interval counters
-        p.n_clamped = 0;
+        // Reset per-logging-interval variables
         p.precision_loss_since_last_log = false; // Clear sticky precision loss flag (only cleared here)
-        p.max_energy = -100;
-        p.min_energy = 100;
+        p.dist_traveled_since_last_log = 0.0;
+
         // Reset line text buffer.
         cons_line_g.clear();
         cons_line_g.str("");
@@ -585,8 +597,6 @@ namespace
         const Vec3 &B_total_from_p2_at_p1,
         SimulationContext *ctx)
     {
-        constexpr double FORCE_CHANGE_THRESHOLD = 50; // If greater than 50% force change then log
-        constexpr double FEMTOMETER = 1e-15;          // meters
 
         if (ctx->particles.size() > 8)
             return;
@@ -594,7 +604,7 @@ namespace
         int idx1 = p1.index;
         int idx2 = p2.index;
 
-        // Check distance < 1 femtometer
+        constexpr double FEMTOMETER = 1e-15; // meters
         bool should_log = dist < FEMTOMETER;
 
         // Check velocity > speed of light for both particles
@@ -602,6 +612,11 @@ namespace
         double v2_len = magnitude(p2.vel);
         should_log = (v1_len > C * 100) || should_log;
         should_log = (v2_len > C * 100) || should_log;
+
+        // Check if either particle reached 90% speed of light (singularity avoidance threshold)
+        bool p1_reached_threshold = !p1.has_logged_90_percent_c && (v1_len >= SPEED_THRESHOLD);
+        bool p2_reached_threshold = !p2.has_logged_90_percent_c && (v2_len >= SPEED_THRESHOLD);
+        should_log = p1_reached_threshold || p2_reached_threshold || should_log;
 
         // Calculate Planck energy level (mvr / ℏ) for both particles
         double p1_pos_len = magnitude(p1.pos);
@@ -613,8 +628,9 @@ namespace
 
         // Check for high Planck energy (quantum boundary violation)
         constexpr float PLANCK_THRESHOLD = 100.0;
-        should_log = (p1_planck > PLANCK_THRESHOLD) || should_log;
-        should_log = (p2_planck > PLANCK_THRESHOLD) || should_log;
+        bool p1_planck_exceeded = !p1.has_logged_planck_threshold && (p1_planck > PLANCK_THRESHOLD);
+        bool p2_planck_exceeded = !p2.has_logged_planck_threshold && (p2_planck > PLANCK_THRESHOLD);
+        should_log = p1_planck_exceeded || p2_planck_exceeded || should_log;
 
         // How force is used in calcPairForces():
         // Copied below so that we use the forces correctly.
@@ -657,8 +673,10 @@ namespace
             p1_force_change = ((p1_tot_f - p1_tot_f_p) / p1_tot_f) * 100;
             p2_force_change = ((p2_tot_f - p2_tot_f_p) / p2_tot_f) * 100;
 
-            should_log = p1_force_change > FORCE_CHANGE_THRESHOLD || should_log;
-            should_log = p2_force_change > FORCE_CHANGE_THRESHOLD || should_log;
+            constexpr double FORCE_CHANGE_THRESHOLD = 50; // If greater than 50% force change then log
+
+            should_log = (p1_force_change > FORCE_CHANGE_THRESHOLD && dist < 5e-15) || should_log;
+            should_log = (p2_force_change > FORCE_CHANGE_THRESHOLD && dist < 5e-15) || should_log;
 
             // Check for direction changes
             constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 25.0;
@@ -673,7 +691,7 @@ namespace
             double angle_change_rad = std::acos(cos_angle);
             p1_angle_change_deg = angle_change_rad * (180.0 / PI);
 
-            if (p1_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG)
+            if (p1_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG && dist < 5e-15)
             {
                 should_log = true;
             }
@@ -689,19 +707,55 @@ namespace
                 double angle_change_rad = std::acos(cos_angle);
                 p2_angle_change_deg = angle_change_rad * (180.0 / PI);
 
-                if (p2_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG)
+                if (p2_angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG && dist < 5e-15)
                 {
                     should_log = true;
                 }
             }
         }
 
-        should_log = should_log && dist < 1e-14;
         if (should_log)
         {
-            // Calculate elapsed time and expected vs actual distance
-            double p1_dist_trav = magnitude(p1.pos - p1.prev_pos);
-            double p2_dist_trav = magnitude(p2.pos - p2.prev_pos);
+            // Mark that we've logged the 90% c threshold for particles that triggered it
+            if (p1_reached_threshold)
+            {
+                p1.has_logged_90_percent_c = true;
+                std::cout << "🚨 SPEED THRESHOLD: " << p1.short_name
+                          << " reached " << std::fixed << std::setprecision(2)
+                          << (v1_len / C * 100.0) << "% of speed of light"
+                          << " (v = " << std::scientific << std::setprecision(3) << v1_len << " m/s)\n"
+                          << std::flush;
+            }
+            if (p2_reached_threshold)
+            {
+                p2.has_logged_90_percent_c = true;
+                std::cout << "🚨 SPEED THRESHOLD: " << p2.short_name
+                          << " reached " << std::fixed << std::setprecision(2)
+                          << (v2_len / C * 100.0) << "% of speed of light"
+                          << " (v = " << std::scientific << std::setprecision(3) << v2_len << " m/s)\n"
+                          << std::flush;
+            }
+            if (p1_planck_exceeded)
+            {
+                p1.has_logged_planck_threshold = true;
+                std::cout << "⚛️  PLANCK THRESHOLD: " << p1.short_name
+                          << " exceeded quantum boundary (ℏ = " << std::fixed << std::setprecision(1)
+                          << p1_planck << "%)\n"
+                          << std::flush;
+            }
+            if (p2_planck_exceeded)
+            {
+                p2.has_logged_planck_threshold = true;
+                std::cout << "⚛️  PLANCK THRESHOLD: " << p2.short_name
+                          << " exceeded quantum boundary (ℏ = " << std::fixed << std::setprecision(1)
+                          << p2_planck << "%)\n"
+                          << std::flush;
+            }
+
+            // Use pre-calculated distance traveled from previous timestep
+            // (computed in calcEnergyForParticle and stored in dist_traveled_prev_step)
+            double p1_dist_trav = p1.dist_traveled_prev_step;
+            double p2_dist_trav = p2.dist_traveled_prev_step;
             double dt = ctx->time_step_duration;
 
             float p1_q_perc = (p1.charge / E_CHARGE) * 100.0f;
@@ -719,7 +773,7 @@ namespace
             detail.imbue(std::locale("")); // Enable thousands separator for readability
             detail << p1.short_name << "↔" << p2.short_name
                    << scientific << setprecision(2) << enable_plain_vec_format
-                   << "  dis " << dist
+                   << " near " << dist
                    << " ⚡" << setw(7) << fixed << p1_q_perc << "  v " << setw(5) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
                    << " ⚡" << setw(7) << fixed << p2_q_perc << "  v " << setw(5) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific
                    << "  " << p1.short_name << " 💪 " << p1_tot_f << scientific << "  Δ ∠ " << fixed << setw(5) << p1_angle_change_deg << " °  ∠ " << fixed << std::showpos << p1_force_pos_dot << std::noshowpos << scientific
@@ -1097,6 +1151,8 @@ namespace
         // Set a flag when position wasn't updated because lack of precision.  Causes: dt too small and or velocity too small.
         double expected_dist_len = magnitude(dist);
         double actual_dist_len = magnitude(actual_dist);
+        p.dist_traveled_prev_step = actual_dist_len;
+        p.dist_traveled_since_last_log += actual_dist_len;
         p.precision_loss_prev_step = expected_dist_len > 1e-30 && actual_dist_len == 0.0;
         if (p.precision_loss_prev_step)
         {
@@ -1125,17 +1181,11 @@ namespace
                         Vec3 old_vel = p.vel;
                         p.vel = p.vel * 0.8;
                         p.clamped = true;
-                        p.n_clamped += 1;
                         logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);
                     }
                 }
             }
         }
-
-        if (total_energy > p.max_energy)
-            p.max_energy = total_energy;
-        if (total_energy < p.min_energy)
-            p.min_energy = total_energy;
     }
 
 } // namespace
