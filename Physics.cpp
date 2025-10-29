@@ -943,6 +943,9 @@ namespace
 
         if (should_log)
         {
+            // Change screenshot interval to 1 second when anomalies are detected
+            pfi.ctx->screenshot_interval_seconds.store(1);
+
             std::ostringstream text;
 
             // Format threshold warnings and update flags

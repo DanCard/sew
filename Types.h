@@ -146,6 +146,7 @@ struct SimulationContext
     // Screenshot session
     std::string screenshot_session_dir;
     std::atomic<int> screenshot_counter{0};
+    std::atomic<int> screenshot_interval_seconds{3}; // Default 3 seconds, changes to 1 when anomalies detected
     bool has_initial_camera_pose = false;
     Vec3 initial_camera_position{0.0, 0.0, 0.0};
     Vec3 initial_camera_focal_point{0.0, 0.0, 0.0};
