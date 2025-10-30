@@ -775,7 +775,7 @@ namespace
         text.imbue(std::locale(""));
         text << fp[1].me->short_name << "↔" << fp[0].me->short_name << scientific << setprecision(3) << enable_plain_vec_format
              << " near " << fp[1].dist;
-        for (int i = 0; i < 2; i++)
+        for (int i = 1; i >= 0; i--)
         {
             text << " ⚡" << setw(7) << fixed
                  << t[i].q_perc << "  v " << setw(6) << (thresh[i].v_len / C) << scientific
@@ -784,7 +784,7 @@ namespace
         }
         // << " ⚡" << setw(7) << fixed << t[0].q_perc << "  v " << setw(6) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
         // << " ⚡" << setw(7) << fixed << t[0].q_perc << "  v " << setw(6) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific << setprecision(3)
-        for (int i = 1; i > 0; i--)
+        for (int i = 1; i >= 0; i--)
         {
             text << "  " << fp[i].me->short_name << scientific
                  << " 💪 " << forces[0].total_f_len << "  Δ ∠ " << fixed << setw(5)
@@ -974,7 +974,7 @@ namespace
         fp[0].me = &p1;
         fp[0].ot = &p2;
         fp[1].me = &p2;
-        fp[2].ot = &p1;
+        fp[1].ot = &p1;
         Vec3 dist_vec = p2.pos - p1.pos;
         double distance_len_sq = magnitude_sq(dist_vec);
 
