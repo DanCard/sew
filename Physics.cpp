@@ -467,7 +467,7 @@ namespace
 
         // Nearest neighbor info
         std::ostringstream near_info;
-        near_info << " Near " << std::setprecision(1) << std::setw(7)
+        near_info << " Near " << std::setprecision(2) << std::setw(7)
                   << std::sqrt(min_dist_sq) << " to "
                   << ctx.particles[nearest_idx].type_str + std::to_string(nearest_idx);
         appendLines(near_info.str());
@@ -541,16 +541,16 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
 
     // Check if we should only log the closest pair
     // When in slow mode (timestep reduced due to proximity), only log the closest pair
-    // However, do a full log at least every 10 seconds to maintain context
+    // However, do a full log at least every DEFAULT_LOG_INTERVAL_MS to maintain context
     static auto last_full_log_time = std::chrono::steady_clock::now();
     auto now = std::chrono::steady_clock::now();
-    auto seconds_since_full_log = std::chrono::duration_cast<std::chrono::seconds>(now - last_full_log_time).count();
+    auto ms_since_full_log = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_full_log_time).count();
 
     bool log_only_closest_pair = false;
     size_t closest_idx1 = 0;
     size_t closest_idx2 = 0;
 
-    if (ctx.dynamic_logging_enabled && ctx.is_proximity_slowed.load() && seconds_since_full_log < DEFAULT_LOG_INTERVAL_S)
+    if (ctx.dynamic_logging_enabled && ctx.is_proximity_slowed.load() && ms_since_full_log < DEFAULT_LOG_INTERVAL_MS)
     {
         log_only_closest_pair = true;
         closest_idx1 = ctx.closest_particle_idx1.load();
@@ -697,25 +697,47 @@ namespace
 
     bool shouldLogPairAnomalies(ForcePairings fp[2], Thresh thresh[2], ParticleForceChange changes[2])
     {
-        constexpr double FEMTOMETER = 1e-15;
-        // Lower the distance to decrease logging.
-        if (fp[0].dist < FEMTOMETER)
+        static int continue_logging = 0;
+        if (continue_logging > 0)
+        {
+            continue_logging -= 1;
+            return true;
+        }
+        if (fp[0].dist < 9e-17) // Lower the distance to decrease logging.
             return true;
 
+        constexpr double FEMTOMETER = 1e-15;
         constexpr double CLOSE = 5 * FEMTOMETER;
-        constexpr double FORCE_CHANGE_THRESHOLD = 5.0;
-        constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 5.0;
+        // constexpr double VERY_CLOSE = 1 * FEMTOMETER;
+        constexpr double FORCE_CHANGE_THRESHOLD = 2.5;
+        constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 0.5;
 
         for (int i = 0; i < 2; i++)
         {
             if (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold)
+            {
+                continue_logging = 8;
                 return true;
+            }
             if (thresh[i].exceeded_planck_threshold && !fp[i].me->has_logged_planck_threshold)
+            {
+                continue_logging = 8;
                 return true;
-            if (changes[i].force_change > FORCE_CHANGE_THRESHOLD && fp[i].dist < CLOSE)
-                return true;
-            if (changes[i].angle_change_deg > DIRECTION_CHANGE_THRESHOLD_DEG && fp[i].dist < CLOSE)
-                return true;
+            }
+            if (fp[i].dist < CLOSE)
+            {
+
+                if (std::fabs(changes[i].force_change) > FORCE_CHANGE_THRESHOLD)
+                {
+                    continue_logging = 8;
+                    return true;
+                }
+                if (std::fabs(changes[i].angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG)
+                {
+                    continue_logging = 8;
+                    return true;
+                }
+            }
         }
 
         return false;
@@ -736,7 +758,7 @@ namespace
                 text << warning.str();
                 writePerParticleDetailLog(warning.str(), *fp[i].me);
             }
-            if (thresh[0].exceeded_planck_threshold)
+            if (thresh[i].exceeded_planck_threshold && !fp[i].me->has_logged_planck_threshold)
             {
                 fp[i].me->has_logged_planck_threshold = true;
                 std::ostringstream warning;
@@ -777,23 +799,22 @@ namespace
              << " near " << fp[1].dist;
         for (int i = 1; i >= 0; i--)
         {
-            text << " ⚡" << setw(7) << fixed
+            text << " ⚡" << setw(7) << fixed << setprecision(3)
                  << t[i].q_perc << "  v " << setw(6) << (thresh[i].v_len / C) << scientific
-                 << " 👣 " << setw(8) << t[i].dist_trav
+                 << " 👣 " << setw(8) << t[i].dist_trav << setprecision(0)
                  << "  ℏ " << fixed << setw(6) << thresh[i].planck_energy;
         }
-        // << " ⚡" << setw(7) << fixed << t[0].q_perc << "  v " << setw(6) << (v1_len / C) << " 👣 " << scientific << setw(8) << p1_dist_trav << "  ℏ " << fixed << setw(6) << p1_planck
-        // << " ⚡" << setw(7) << fixed << t[0].q_perc << "  v " << setw(6) << (v2_len / C) << " 👣 " << scientific << setw(8) << p2_dist_trav << "  ℏ " << fixed << setw(6) << p2_planck << scientific << setprecision(3)
         for (int i = 1; i >= 0; i--)
         {
-            text << "  " << fp[i].me->short_name << scientific
-                 << " 💪 " << forces[0].total_f_len << "  Δ ∠ " << fixed << setw(5)
+            text << "  " << fp[i].me->short_name << scientific << setprecision(3)
+                 << " 💪 " << forces[i].total_f_len << "  Δ ∠ " << fixed << setw(5)
                  << changes[i].angle_change_deg
                  << " °  ∠ " << fixed << showpos << t[i].force_pos_dot << noshowpos;
         }
         // << "  " << pfi.p2.short_name << " 💪 " << forces[1].total_f_len << scientific << "  Δ ∠ " << fixed << setw(5) << f_changes[1].angle_change_deg << " °  ∠ " << fixed << showpos << p2_force_pos_dot << noshowpos << scientific
-        text << "  Dd " << magnitude(fp[0].dip_dip_f_on_me)
-             << "  E " << magnitude(fp[0].e_force_vec)
+        text << scientific
+             << "  Dd " << magnitude(fp[1].dip_dip_f_on_me)
+             << "  E " << magnitude(fp[1].e_force_vec)
              << "  Dmc " << magnitude(fp[1].dip_f_on_me_from_ot_moving_q) << " " << magnitude(fp[0].dip_f_on_me_from_ot_moving_q)
              << "  Lor " << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f)
              << "   dt " << ctx->time_step_duration << "  " << setw(11) << ctx->n_time_steps
@@ -814,19 +835,19 @@ namespace
 
         std::ostringstream text;
         text.imbue(std::locale("")); // Causes commas in the number of time steps.
-        text << "  " << fp.me->short_name << "↔" << fp.ot->short_name
+        text << fp.me->short_name << "↔" << fp.ot->short_name
              << scientific << setprecision(3) << enable_plain_vec_format
              << " near " << fp.dist
              << " ⚡" << setw(7) << fixed << ((fp.me->charge / E_CHARGE) * 100.0f)
-             << "  v " << setw(6) << setprecision(1) << (thresh.v_len / C)
-             << " 👣 " << scientific << setw(8) << setprecision(2) << fp.me->dist_traveled_prev_step
+             << "  v " << setw(6) << setprecision(1) << (thresh.v_len / C) << scientific << " ⮕" << fp.me->vel
+             << " 👣 " << setw(8) << setprecision(2) << fp.me->dist_traveled_prev_step
              << "  ℏ " << fixed << setw(6) << setprecision(0) << thresh.planck_energy
              << scientific << setprecision(3) << enable_plain_vec_format
              << "  r " << magnitude(fp.me->pos) << " ⮕" << fp.me->pos << setprecision(3)
              << "  💪 " << force.total_f_len << " ⮕ " << force.total_f_vec
              << "  Δ% " << fixed << setw(5) << change.force_change
              << "  Δ ∠ " << fixed << setw(5) << change.angle_change_deg << " °"
-             << "  ∠ " << fixed << showpos << force_pos_dot << noshowpos << scientific
+             << "  ∠ " << fixed << showpos << force_pos_dot << noshowpos << scientific << setprecision(3)
              << "  Dd " << magnitude(fp.dip_dip_f_on_me) << scientific << setprecision(2)
              << "  E " << magnitude(fp.e_force_vec)
              << "  Dmc " << magnitude(fp.dip_f_on_me_from_ot_moving_q)
@@ -855,7 +876,7 @@ namespace
             calcForceChanges(fp, forces, changes);
         }
 
-        bool threshold_reached = false;
+        bool thres_reach_1st_time = false;
         Thresh thresh[2];
         for (int i = 0; i < 2; i++)
         {
@@ -865,8 +886,8 @@ namespace
             constexpr float PLANCK_THRESHOLD = 100.0;
             thresh[i].reached_v_threshold = thresh[i].v_len >= SPEED_THRESHOLD;
             thresh[i].exceeded_planck_threshold = thresh[i].planck_energy > PLANCK_THRESHOLD;
-            threshold_reached = threshold_reached || thresh[i].reached_v_threshold;
-            threshold_reached = threshold_reached || thresh[i].exceeded_planck_threshold;
+            thres_reach_1st_time = thres_reach_1st_time || (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold);
+            thres_reach_1st_time = thres_reach_1st_time || (thresh[i].exceeded_planck_threshold && !fp[i].me->has_logged_planck_threshold);
         }
 
         // Determine if we should log
@@ -889,16 +910,16 @@ namespace
             writePhysicsDetailedLog(text.str(), *ctx);
 
             // Write to console if threshold crossed
-            if (threshold_reached)
+            if (thres_reach_1st_time)
             {
                 cout << text.str() << "\n";
             }
 
-            // Particle 1's specific information
+            // Each particle's specific information
             for (int i = 0; i < 2; i++)
             {
-                std::string p_info = formatParticleInfo(ctx, fp[0], forces[0], changes[0], thresh[0]);
-                writePerParticleDetailLog(p_info, *fp[0].me);
+                std::string p_info = formatParticleInfo(ctx, fp[i], forces[i], changes[i], thresh[i]);
+                writePerParticleDetailLog(p_info, *fp[i].me);
             }
         }
         else
@@ -917,7 +938,9 @@ namespace
         if (ctx->particles.size() > 8)
             return;
 
-        if (fp[0].dist < 9e-15)
+        constexpr double INTERESTING_CLOSE_DISTANCE = 1.1e-14;
+
+        if (fp[0].dist < INTERESTING_CLOSE_DISTANCE)
         {
             maybeLogPairDetailsWhenClose(ctx, fp, forces); // Sets forces array.
         }
@@ -936,6 +959,18 @@ namespace
         }
     }
 
+    // Array used in detail logging.
+    void setForcePairingsArray(ForcePairings fp[2], Particle &p1, Particle &p2, double dist_len_safe, Vec3 e_force_vec)
+    {
+        fp[0].me = &p1;
+        fp[0].ot = &p2;
+        fp[1].me = &p2;
+        fp[1].ot = &p1;
+        fp[0].dist = dist_len_safe;
+        fp[1].dist = dist_len_safe;
+        fp[0].e_force_vec = e_force_vec * -1;
+        fp[1].e_force_vec = e_force_vec;
+    }
     /*
         MAGNETIC FORCE CALCULATIONS
         ===========================
@@ -970,32 +1005,26 @@ namespace
     */
     double calcPairForces(Particle &p1, Particle &p2, SimulationContext *ctx)
     {
-        ForcePairings fp[2];
-        fp[0].me = &p1;
-        fp[0].ot = &p2;
-        fp[1].me = &p2;
-        fp[1].ot = &p1;
         Vec3 dist_vec = p2.pos - p1.pos;
         double distance_len_sq = magnitude_sq(dist_vec);
 
         /*
             ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
         */
-        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-32;
+        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-40;
         double dist_len_sq_safe = distance_len_sq + FORCE_SOFTENING_FACTOR_SQ;
         double dist_len_safe = std::sqrt(dist_len_sq_safe);
         Vec3 unit_dist_vec = dist_vec / dist_len_safe;
-        fp[0].dist = dist_len_safe;
-        fp[1].dist = dist_len_safe;
 
         // - = attractive force
         double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_len_sq_safe;
         Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
-        fp[0].e_force_vec = e_force_vec * -1;
-        fp[1].e_force_vec = e_force_vec;
 
         p1.e_force -= e_force_vec;
         p2.e_force += e_force_vec;
+
+        ForcePairings fp[2]; // Used for detail logging.
+        setForcePairingsArray(fp, p1, p2, dist_len_safe, e_force_vec);
 
         // Track force sources for visualization
         Vec3 force_on_p1 = e_force_vec * -1.0;
@@ -1093,9 +1122,7 @@ namespace
         double charge_field_coeff_p1 = K_MAGNETIC * p1.charge * inverse_softened_distance_cubed;
         fp[1].dip_f_on_me_from_ot_moving_q =
             (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_field_coeff_p1;
-        fp[0].dip_f_on_me_from_ot_moving_q = -1 * fp[1].dip_f_on_me_from_ot_moving_q;
 
-        p1.dipole_with_moving_charge_forces += fp[0].dip_f_on_me_from_ot_moving_q;
         p2.dipole_with_moving_charge_forces += fp[1].dip_f_on_me_from_ot_moving_q;
 
         // Force on p1's dipole from p2's moving charge B-field
@@ -1105,10 +1132,8 @@ namespace
         double charge_field_coeff_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
         fp[0].dip_f_on_me_from_ot_moving_q =
             (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
-        fp[1].dip_f_on_me_from_ot_moving_q = -1 * fp[0].dip_f_on_me_from_ot_moving_q;
 
         p1.dipole_with_moving_charge_forces += fp[0].dip_f_on_me_from_ot_moving_q;
-        p2.dipole_with_moving_charge_forces += fp[1].dip_f_on_me_from_ot_moving_q;
 
         /*
             MAGNETIC INTERACTIONS 4 of 4: MOVING CHARGES ↔ MAGNETIC FIELDS
@@ -1150,7 +1175,8 @@ namespace
         p2.B_field += fp[1].B_total_from_ot_at_me;
 
         // B-field at p1's location from p2's dipole
-        Vec3 dipole_field_projection_from_p2 = 3.0 * p2_moment_dot_rhat * unit_vec_from_p2_to_p1;
+        double p2_moment_dot_rhat_at_p1 = dot(p2_dipole_moment, unit_vec_from_p2_to_p1);
+        Vec3 dipole_field_projection_from_p2 = 3.0 * p2_moment_dot_rhat_at_p1 * unit_vec_from_p2_to_p1;
         Vec3 B_dipole_from_p2_at_p1 = (K_MAGNETIC / softened_distance_cubed) *
                                       (dipole_field_projection_from_p2 - p2_dipole_moment);
 
@@ -1231,36 +1257,6 @@ namespace
         p.dipole_dipole_force_log = p.dipole_dipole_force;
         p.lorentz_force_log = p.lorentz_force;
         p.B_field_log = p.B_field;
-
-#if used
-        // Dipole force anomaly detection
-        double dipole_forces_len = magnitude(p.dipole_with_moving_charge_forces_log);
-        double dipole_force_len = magnitude(p.dipole_dipole_force_log);
-        if (dipole_force_len > 0.0 && dipole_forces_len > 0)
-        {
-            double ratio = dipole_force_len / dipole_forces_len;
-            constexpr double DIPOLE_FORCE_ANOMALY_RATIO = 10.0;
-            if (ratio > DIPOLE_FORCE_ANOMALY_RATIO)
-            {
-                ctx.num_detailed_file_logs += 1;
-                std::ostringstream oss;
-                oss << "dipole-force-anomaly\n"
-                    << (p.type == ELECTRON ? "E" : "P") << p.index << std::scientific << std::setprecision(1)
-                    << " dipole_dipole_force " << dipole_force_len << " ⮕" << p.dipole_dipole_force_log
-                    << "\n dipole_with_moving_charge_forces (total) " << dipole_forces_len << " ⮕" << p.dipole_with_moving_charge_forces_log
-                    << "\n moving_charge_force " << magnitude(p.moving_charge_force_log) << " ⮕" << p.moving_charge_force_log
-                    << "\n lorentz_force " << magnitude(lorentz_force) << " ⮕" << lorentz_force
-                    << "\n ratio " << ratio
-                    << "\n sim_time " << ctx.simulation_time
-                    << " steps " << ctx.n_time_steps.load()
-                    << "\n  Requesting error screenshot and exiting.\n";
-                std::cout << oss.str();
-                ctx.should_save_error_screenshot = true;
-                ctx.run_physics_calc_thread = false;
-                return;
-            }
-        }
-#endif
 
 #if !CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
         // Update magnetic dipole direction to align with local B-field

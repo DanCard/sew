@@ -112,9 +112,6 @@ int main(int argc, char *argv[])
     SetupUI(renderer, interactor, g_ctx);
     SetupCamera(renderer, g_ctx);
 
-    g_ctx.start_time = std::chrono::steady_clock::now();
-    std::thread sim_thread(physics_calc_thread, &g_ctx);
-
     vtkNew<vtkTimerLog> timer_log;
     g_ctx.renderer = renderer;
     g_ctx.render_window = renWin.Get();
@@ -133,6 +130,11 @@ int main(int argc, char *argv[])
     interactor->CreateRepeatingTimer(TIMER_INTERVAL_MS);
 
     interactor->Initialize();
+
+    // Start physics thread after VTK is fully initialized to ensure logging is ready
+    g_ctx.start_time = std::chrono::steady_clock::now();
+    std::thread sim_thread(physics_calc_thread, &g_ctx);
+
     interactor->Start();
 
     // Save final screenshot before exit

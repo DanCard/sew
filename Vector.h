@@ -144,7 +144,7 @@ inline std::ostream &reset_vec_field_width(std::ostream &os)
 }
 
 constexpr bool DEFAULT_VEC_COMPACT_FORMAT = true;
-constexpr std::streamsize DEFAULT_VEC_COMPACT_WIDTH = 8;
+constexpr std::streamsize DEFAULT_VEC_COMPACT_WIDTH = 9;
 
 inline std::ostream &operator<<(std::ostream &os, const Vec3 &v)
 {
@@ -154,7 +154,7 @@ inline std::ostream &operator<<(std::ostream &os, const Vec3 &v)
     std::streamsize width_override = width_flag > 0 ? static_cast<std::streamsize>(width_flag) : 0;
     std::streamsize width = width_override > 0 ? width_override : DEFAULT_VEC_COMPACT_WIDTH;
 
-    os << std::setprecision(1) << std::scientific;
+    os << std::setprecision(2) << std::scientific;
     if (use_compact)
     {
         os << std::setw(width) << format_compact_scientific(v[0])
