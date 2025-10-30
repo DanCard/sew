@@ -39,6 +39,7 @@ struct Particle
     Vec3 pos{0, 0, 0};
     Vec3 prev_pos{0, 0, 0};
     Vec3 vel{0, 0, 0};
+    Vec3 momentum{0, 0, 0}; // Relativistic momentum p = γmv
     Vec3 total_force{0, 0, 0};
     Vec3 e_force{0, 0, 0};              // Electric force.
     Vec3 e_force_from_elctrns{0, 0, 0}; // Only used for visualization / debug.  Doesn't affect the physics of the simulation.
@@ -79,7 +80,7 @@ struct Particle
     bool precision_loss_prev_step = false;      // Per-step flag: Recalculated fresh each physics step, used by maybeLogPairDetails()
 
     // Speed threshold tracking
-    bool has_logged_90_percent_c = false;     // Track if we've logged reaching 90% speed of light
+    bool has_logged_v_threshold = false;      // Track if we've logged reaching 90% speed of light
     bool has_logged_planck_threshold = false; // Track if we've logged exceeding Planck energy threshold (mvr/ℏ > 100)
 
     vtkSmartPointer<vtkLODActor> actor;
@@ -146,7 +147,7 @@ struct SimulationContext
     // Screenshot session
     std::string screenshot_session_dir;
     std::atomic<int> screenshot_counter{0};
-    std::atomic<int> screenshot_interval_seconds{3}; // Default 3 seconds, changes to 1 when anomalies detected
+    std::atomic<int> screenshot_interval_ms{3000}; // Default 3000ms (3 seconds), changes to 500ms when anomalies detected
     bool has_initial_camera_pose = false;
     Vec3 initial_camera_position{0.0, 0.0, 0.0};
     Vec3 initial_camera_focal_point{0.0, 0.0, 0.0};

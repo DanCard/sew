@@ -11,7 +11,6 @@ constexpr double BOHR_MAGNETON = 9.274e-24;    // J/T
 constexpr double PARTICLE_MAGNETON = 6e-24;    // J/T
 constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
 constexpr double C = 299792458.0;              // m/s
-constexpr double SPEED_THRESHOLD = 0.9 * C;    // 90% of speed of light (m/s)
 
 // Lorentz force calculations are always included in the simulation.
 // Set to 0 if you need to compute magnetic dipole orientation in the physics thread instead of the render thread.

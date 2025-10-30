@@ -24,8 +24,8 @@
 void handlePeriodicScreenshot(SimulationContext *ctx)
 {
     auto now = std::chrono::steady_clock::now();
-    auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - ctx->last_screenshot_time).count();
-    int screenshot_interval = ctx->screenshot_interval_seconds.load();
+    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - ctx->last_screenshot_time).count();
+    int screenshot_interval = ctx->screenshot_interval_ms.load();
 
     if (elapsed >= screenshot_interval)
     {
