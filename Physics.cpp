@@ -51,15 +51,15 @@ static std::string format_exp(double val)
  */
 static inline double calcRelativisticKineticEnergy(const Vec3 &momentum, double mass)
 {
-    double p_mag_sq = magnitude_sq(momentum);
+    double p_len_sq = magnitude_sq(momentum);
     double rest_energy = mass * C * C;
-    double total_rel_energy = std::sqrt(p_mag_sq * C * C + rest_energy * rest_energy);
+    double total_rel_energy = std::sqrt(p_len_sq * C * C + rest_energy * rest_energy);
     return total_rel_energy - rest_energy;
 }
 
 /**
  * Calculate angular momentum in units of ℏ (reduced Planck constant)
- * Returns (L / ℏ) * 100% where L = |p| × |r| (relativistic momentum × position)
+ * Returns (L / ℏ) * 100% where L = |pa| × |r| (relativistic momentum × position)
  */
 static inline float calcAngularMomentumInPlanckUnits(const Vec3 &momentum, const Vec3 &position)
 {
@@ -262,7 +262,7 @@ namespace
     }
 
     void logEnergyClamp(SimulationContext &ctx,
-                        const Particle &p,
+                        const Particle &pa,
                         double total_energy_before_clamp,
                         double kinetic_energy,
                         double potential_energy,
@@ -270,18 +270,18 @@ namespace
     {
         std::ostringstream oss;
         oss << "\nclamp "
-            << (p.type == ELECTRON ? "E" : "P") << p.index
+            << (pa.type == ELECTRON ? "E" : "P") << pa.index
             << std::scientific << std::setprecision(2)
             << " totalE " << total_energy_before_clamp
             << " KE " << kinetic_energy
             << " PE " << potential_energy
             << " limit " << CLAMP_TOTAL_ENERGY
-            << " dot(r,v_old) " << dot(p.pos, old_vel)
+            << " dot(r,v_old) " << dot(pa.pos, old_vel)
             << " v old " << std::setprecision(2) << magnitude(old_vel) // << " →" << old_vel
-            << " v new " << std::setprecision(2) << magnitude(p.vel)   // << " →" << p.vel
+            << " v new " << std::setprecision(2) << magnitude(pa.vel)  // << " →" << pa.vel
             << enable_plain_vec_format
-            << " r " << magnitude(p.pos)
-            << " pos" << p.pos
+            << " r " << magnitude(pa.pos)
+            << " pos" << pa.pos
             << std::fixed
             << " steps " << ctx.n_time_steps
             << "\nRequesting error screenshot and exiting because of clamping."
@@ -305,7 +305,7 @@ namespace
         file_line_g << append_text;
     }
 
-    void logParticleHeader(const Particle &p, size_t idx)
+    void logParticleHeader(const Particle &pa, size_t idx)
     {
         // Add newline every 4 particles for readability
         if (idx % 4 == 0 && idx != 0)
@@ -314,25 +314,25 @@ namespace
             std::cout << "\n";
         }
 
-        float charge_percent = (p.charge / E_CHARGE) * 100.0f;
+        float charge_percent = (pa.charge / E_CHARGE) * 100.0f;
         std::ostringstream header;
-        header << p.short_name << std::fixed << std::setw(4) << std::setprecision(0)
+        header << pa.short_name << std::fixed << std::setw(4) << std::setprecision(0)
                << charge_percent << "%";
 
         appendLines(header.str());
     }
 
-    void logDistanceTraveled(const Particle &p)
+    void logDistanceTraveled(const Particle &pa)
     {
         std::ostringstream dist_stream;
         dist_stream << std::scientific << std::setprecision(1)
-                    << "  👣 " << format_exp(p.dist_traveled_since_last_log)
-                    << "  👣 " << format_exp(p.dist_traveled_prev_step);
+                    << "  👣 " << format_exp(pa.dist_traveled_since_last_log)
+                    << "  👣 " << format_exp(pa.dist_traveled_prev_step);
 
         appendLines(dist_stream.str());
     }
 
-    void logForces(const Particle &p, bool show_vec_details)
+    void logForces(const Particle &pa, bool show_vec_details)
     {
         auto append_force_entry = [&](const std::string &label, const Vec3 &vec) -> double
         {
@@ -348,14 +348,14 @@ namespace
         };
 
         // Log total force and its angle
-        double total_force_len = append_force_entry("💪", p.total_force);
+        double total_force_len = append_force_entry("💪", pa.total_force);
 
         if (total_force_len > 1e-24)
         {
             constexpr double RAD_TO_DEG = 180.0 / PI;
-            double xy_plane_len = std::hypot(p.total_force[0], p.total_force[1]);
-            double azimuth_deg = std::atan2(p.total_force[1], p.total_force[0]) * RAD_TO_DEG;
-            double elevation_deg = std::atan2(p.total_force[2], xy_plane_len) * RAD_TO_DEG;
+            double xy_plane_len = std::hypot(pa.total_force[0], pa.total_force[1]);
+            double azimuth_deg = std::atan2(pa.total_force[1], pa.total_force[0]) * RAD_TO_DEG;
+            double elevation_deg = std::atan2(pa.total_force[2], xy_plane_len) * RAD_TO_DEG;
 
             std::ostringstream angles;
             angles << std::fixed << std::setprecision(0)
@@ -373,45 +373,45 @@ namespace
         }
 
         // Log Coulomb force details
-        append_force_entry("E", p.electric_force_log);
+        append_force_entry("E", pa.electric_force_log);
 
         // Log magnetic force details
-        append_force_entry("dd", p.dipole_dipole_force_log);
-        append_force_entry("dimo", p.dipole_with_moving_charge_forces_log);
-        append_force_entry("move", p.lorentz_force_log);
+        append_force_entry("dd", pa.dipole_dipole_force_log);
+        append_force_entry("dimo", pa.dipole_with_moving_charge_forces_log);
+        append_force_entry("move", pa.lorentz_force_log);
 
         // Log dimo and move to file only (not console)
-        // std::string dimo_mag_str = format_exp(magnitude(p.dipole_with_moving_charge_forces_log));
-        // cons_line_g << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << p.dipole_with_moving_charge_forces_log;
-        // std::string move_mag_str = format_exp(magnitude(p.lorentz_force_log));
-        // cons_line_g << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << p.lorentz_force_log;
+        // std::string dimo_mag_str = format_exp(magnitude(pa.dipole_with_moving_charge_forces_log));
+        // cons_line_g << " dimo " << dimo_mag_str << " ⮕" << enable_compact_vec_format << pa.dipole_with_moving_charge_forces_log;
+        // std::string move_mag_str = format_exp(magnitude(pa.lorentz_force_log));
+        // cons_line_g << " move " << move_mag_str << " ⮕" << enable_compact_vec_format << pa.lorentz_force_log;
     }
 
-    void logPosAndRadius(const Particle &p)
+    void logPosAndRadius(const Particle &pa)
     {
         std::ostringstream pos_vel_stream;
         pos_vel_stream << std::scientific
-                       << "  r " << std::setprecision(2) << magnitude(p.pos)
-                       << "  Vel " << std::setprecision(2) << format_exp(magnitude(p.vel))
-                       << (p.precision_loss_since_last_log ? " ε" : "  ");
+                       << "  r " << std::setprecision(2) << magnitude(pa.pos)
+                       << "  Vel " << std::setprecision(2) << format_exp(magnitude(pa.vel))
+                       << (pa.precision_loss_since_last_log ? " ε" : "  ");
 
         appendLines(pos_vel_stream.str());
     }
 
-    void logEnergy(Particle &p, size_t idx, const SimulationContext &ctx,
+    void logEnergy(Particle &pa, size_t idx, const SimulationContext &ctx,
                    double &total_ke, double &total_pe, double &total_energy,
                    double &curr_highest_energy, size_t &curr_highest_energy_idx)
     {
         // Calculate angular momentum in units of ℏ (using relativistic momentum)
-        float planck = calcAngularMomentumInPlanckUnits(p.momentum, p.pos);
+        float planck = calcAngularMomentumInPlanckUnits(pa.momentum, pa.pos);
 
         double pe = 0.0;
         // Relativistic kinetic energy: KE = √(p²c² + m²c⁴) - mc²
-        double ke = calcRelativisticKineticEnergy(p.momentum, p.mass);
+        double ke = calcRelativisticKineticEnergy(pa.momentum, pa.mass);
         total_ke += ke;
 
-        double dist_from_center = magnitude(p.pos);
-        if (p.type == ELECTRON && dist_from_center > R0_POTENTIAL_WELL)
+        double dist_from_center = magnitude(pa.pos);
+        if (pa.type == ELECTRON && dist_from_center > R0_POTENTIAL_WELL)
         {
             // Use average charge, otherwise total energy fluctuation makes it difficult to
             // validate theory that total energy rises due to digital simulation error.
@@ -423,7 +423,7 @@ namespace
         double energy = pe + ke;
         total_energy += energy;
 
-        if (energy > curr_highest_energy && p.type == ELECTRON)
+        if (energy > curr_highest_energy && pa.type == ELECTRON)
         {
             curr_highest_energy = energy;
             curr_highest_energy_idx = idx;
@@ -433,16 +433,16 @@ namespace
         e_os << std::setprecision(2) << std::scientific
              << " ke " << ke
              << " pe " << pe
-             << " te " << energy << (p.clamped ? " >" : "  ")
+             << " te " << energy << (pa.clamped ? " >" : "  ")
              << " ℏ " << std::fixed << std::setw(4) << std::setprecision(0) << planck
              << std::scientific << std::setprecision(1);
 
         file_line_g << e_os.str();
         cons_line_g << e_os.str();
-        p.clamped = false;
+        pa.clamped = false;
     }
 
-    void logParticleProximity(const Particle &p, size_t idx, const SimulationContext &ctx,
+    void logParticleProximity(const Particle &pa, size_t idx, const SimulationContext &ctx,
                               size_t prev_highest_energy_idx, int n_logs)
     {
         // Find nearest particle
@@ -452,7 +452,7 @@ namespace
         {
             if (idx == j)
                 continue;
-            double dist_sq = magnitude_sq(p.pos - ctx.particles[j].pos);
+            double dist_sq = magnitude_sq(pa.pos - ctx.particles[j].pos);
             if (dist_sq < min_dist_sq)
             {
                 min_dist_sq = dist_sq;
@@ -474,7 +474,7 @@ namespace
 
         // Angle between position and velocity
         std::ostringstream angle_value;
-        angle_value << " ∠" << std::setprecision(1) << std::setw(8) << dot(p.pos, p.vel);
+        angle_value << " ∠" << std::setprecision(1) << std::setw(8) << dot(pa.pos, pa.vel);
         appendLines(angle_value.str());
 
         // Log count
@@ -571,30 +571,30 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms)
             continue;
         }
 
-        auto &p = ctx.particles[i];
+        auto &pa = ctx.particles[i];
 
-        logParticleHeader(p, i);        // Log particle header (type, index, charge)
-        logDistanceTraveled(p);         // Log distance traveled since last log and in previous step
-        logForces(p, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
+        logParticleHeader(pa, i);        // Log particle header (type, index, charge)
+        logDistanceTraveled(pa);         // Log distance traveled since last log and in previous step
+        logForces(pa, show_vec_details); // Log forces (total, angles, Coulomb, magnetic)
 
-        logPosAndRadius(p); // Log kinematics (position, velocity)
+        logPosAndRadius(pa); // Log kinematics (position, velocity)
 
         // Log energy details (KE, PE, total E)
-        logEnergy(p, i, ctx, total_ke, total_pe, total_energy, curr_highest_energy, curr_highest_energy_idx);
+        logEnergy(pa, i, ctx, total_ke, total_pe, total_energy, curr_highest_energy, curr_highest_energy_idx);
 
         // Log proximity and metadata (nearest neighbor, highlight, angle)
-        logParticleProximity(p, i, ctx, prev_highest_energy_idx, n_logs);
+        logParticleProximity(pa, i, ctx, prev_highest_energy_idx, n_logs);
 
         // Write logs
         std::string cons_line_str = cons_line_g.str();
         std::string file_line_str = file_line_g.str();
-        writePerParticleLog(cons_line_str, p);
+        writePerParticleLog(cons_line_str, pa);
         writeAllParticleLog(file_line_str);
         std::cout << cons_line_str << std::flush;
 
         // Reset per-logging-interval variables
-        p.precision_loss_since_last_log = false; // Clear sticky precision loss flag (only cleared here)
-        p.dist_traveled_since_last_log = 0.0;
+        pa.precision_loss_since_last_log = false; // Clear sticky precision loss flag (only cleared here)
+        pa.dist_traveled_since_last_log = 0.0;
 
         // Reset line text buffer.
         cons_line_g.clear();
@@ -621,12 +621,12 @@ namespace
     {
         for (size_t i = 0; i < ctx.particles.size(); ++i)
         {
-            auto &p = ctx.particles[i];
-            if (magnitude_sq(p.pos) > DONT_ESCAPE_RADIUS_SQ)
+            auto &pa = ctx.particles[i];
+            if (magnitude_sq(pa.pos) > DONT_ESCAPE_RADIUS_SQ)
             {
-                std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Setting velocity to zero.  Was: " << p.vel << "\n";
-                p.vel = {0.0, 0.0, 0.0};
-                p.pos = normalize(p.pos) * DONT_ESCAPE_RADIUS * 0.98;
+                std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Setting velocity to zero.  Was: " << pa.vel << "\n";
+                pa.vel = {0.0, 0.0, 0.0};
+                pa.pos = normalize(pa.pos) * DONT_ESCAPE_RADIUS * 0.98;
             }
         }
     }
@@ -648,6 +648,7 @@ namespace
         double dist;
         Vec3 e_force_vec;
         Vec3 dip_dip_f_on_me;
+        // double dip_dip_len;
         Vec3 dip_f_on_me_from_ot_moving_q;
         Vec3 B_total_from_ot_at_me;
     };
@@ -896,7 +897,7 @@ namespace
         if (should_log)
         {
             // Change screenshot interval to 500ms when anomalies are detected
-            ctx->screenshot_interval_ms.store(500);
+            ctx->screenshot_interval_ms.store(500); // Doesn't work.  Resets below in current step.
 
             std::ostringstream text;
 
@@ -924,7 +925,7 @@ namespace
         }
         else
         {
-            if (ctx->screenshot_interval_ms == 500)
+            if (ctx->screenshot_interval_ms == 500) // Doesn't work.  Should only reset for specific particle.
             {
                 ctx->screenshot_interval_ms.store(1000);
             }
@@ -938,9 +939,9 @@ namespace
         if (ctx->particles.size() > 8)
             return;
 
-        constexpr double INTERESTING_CLOSE_DISTANCE = 1.1e-14;
+        constexpr double INTERESTING_CLOSE_DISTANCE = 2e-14;
 
-        if (fp[0].dist < INTERESTING_CLOSE_DISTANCE)
+        if (fp[0].dist < INTERESTING_CLOSE_DISTANCE || magnitude(fp[0].dip_dip_f_on_me) > 1.0)
         {
             maybeLogPairDetailsWhenClose(ctx, fp, forces); // Sets forces array.
         }
@@ -1000,7 +1001,7 @@ namespace
            F = q₂(v₂ × B₁_moving_charge)
 
         Note: Interactions 3 and 4 are computed in two steps:
-              - In calcPairForces: accumulate B-field contributions into p.B_field
+              - In calcPairForces: accumulate B-field contributions into pa.B_field
               - In calcEnergyForParticle: apply Lorentz force F = q(v × B_total)
     */
     double calcPairForces(Particle &p1, Particle &p2, SimulationContext *ctx)
@@ -1193,16 +1194,16 @@ namespace
         return distance_len_sq;
     }
 
-    void applyEnergyClamping(Particle &p, SimulationContext &ctx)
+    void applyEnergyClamping(Particle &pa, SimulationContext &ctx)
     {
         return;
-        if (p.type == ELECTRON)
+        if (pa.type == ELECTRON)
         {
             // Relativistic energy calculations and clamping
-            double ke = calcRelativisticKineticEnergy(p.momentum, p.mass);
+            double ke = calcRelativisticKineticEnergy(pa.momentum, pa.mass);
             double total_energy = ke;
             double pe = 0;
-            double r = magnitude(p.pos);
+            double r = magnitude(pa.pos);
             if (r > R0_POTENTIAL_WELL)
             {
                 pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) *
@@ -1210,33 +1211,33 @@ namespace
                 total_energy += pe;
 
                 // Energy clamping to prevent escape
-                if (dot(p.pos, p.vel) > 0.0)
+                if (dot(pa.pos, pa.vel) > 0.0)
                 {
                     if (total_energy > CLAMP_TOTAL_ENERGY)
                     {
-                        Vec3 old_vel = p.vel;
+                        Vec3 old_vel = pa.vel;
                         // Clamp momentum instead of velocity for relativistic case
                         // Scale momentum to reduce total energy
-                        p.momentum = p.momentum * 0.8;
+                        pa.momentum = pa.momentum * 0.8;
                         // Recalculate velocity from reduced momentum
-                        double p_mag_new = magnitude(p.momentum);
-                        double denom = std::sqrt(p.mass * p.mass * C * C + p_mag_new * p_mag_new);
-                        p.vel = p.momentum * (C / denom);
-                        p.clamped = true;
-                        logEnergyClamp(ctx, p, total_energy, ke, pe, old_vel);
+                        double p_mag_new = magnitude(pa.momentum);
+                        double denom = std::sqrt(pa.mass * pa.mass * C * C + p_mag_new * p_mag_new);
+                        pa.vel = pa.momentum * (C / denom);
+                        pa.clamped = true;
+                        logEnergyClamp(ctx, pa, total_energy, ke, pe, old_vel);
                     }
                 }
             }
         }
     }
 
-    void calcEnergyForParticle(Particle &p, SimulationContext &ctx, double dt)
+    void calcEnergyForParticle(Particle &pa, SimulationContext &ctx, double dt)
     {
         /*
             MAGNETIC INTERACTIONS part 4 (continued): Apply Lorentz Force
             =============================================================
 
-            Now that p.B_field contains the superposition of all B-field contributions
+            Now that pa.B_field contains the superposition of all B-field contributions
             from all other particles (both their dipoles and moving charges), we apply
             the Lorentz force:
 
@@ -1247,16 +1248,16 @@ namespace
                 - Interaction 4: Force on this moving charge from other particles' MOVING CHARGE fields
         */
 
-        p.lorentz_force = p.charge * cross(p.vel, p.B_field);
+        pa.lorentz_force = pa.charge * cross(pa.vel, pa.B_field);
         // Total force from electric and magnetic sources
-        p.total_force = p.e_force + p.dipole_dipole_force + p.dipole_with_moving_charge_forces + p.lorentz_force;
+        pa.total_force = pa.e_force + pa.dipole_dipole_force + pa.dipole_with_moving_charge_forces + pa.lorentz_force;
 
         // Save for logging
-        p.electric_force_log = p.e_force;
-        p.dipole_with_moving_charge_forces_log = p.dipole_with_moving_charge_forces;
-        p.dipole_dipole_force_log = p.dipole_dipole_force;
-        p.lorentz_force_log = p.lorentz_force;
-        p.B_field_log = p.B_field;
+        pa.electric_force_log = pa.e_force;
+        pa.dipole_with_moving_charge_forces_log = pa.dipole_with_moving_charge_forces;
+        pa.dipole_dipole_force_log = pa.dipole_dipole_force;
+        pa.lorentz_force_log = pa.lorentz_force;
+        pa.B_field_log = pa.B_field;
 
 #if !CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
         // Update magnetic dipole direction to align with local B-field
@@ -1264,49 +1265,91 @@ namespace
         constexpr double MAGNET_DIR_SMOOTH_ALPHA = 0.15;
         constexpr double MAGNET_DIR_MIN_BLEND_NORM_SQ = 1e-30;
 
-        double B_field_mag_sq = magnitude_sq(p.B_field);
+        double B_field_mag_sq = magnitude_sq(pa.B_field);
         if (B_field_mag_sq > MAGNET_DIR_MIN_FIELD_SQ)
         {
-            Vec3 desired_dir = normalize(p.B_field);
-            Vec3 blended_dir = p.magnet_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) +
+            Vec3 desired_dir = normalize(pa.B_field);
+            Vec3 blended_dir = pa.magnet_dir * (1.0 - MAGNET_DIR_SMOOTH_ALPHA) +
                                desired_dir * MAGNET_DIR_SMOOTH_ALPHA;
             double blended_mag_sq = magnitude_sq(blended_dir);
             if (blended_mag_sq > MAGNET_DIR_MIN_BLEND_NORM_SQ)
             {
-                p.magnet_dir = normalize(blended_dir);
+                pa.magnet_dir = normalize(blended_dir);
             }
             else
             {
-                p.magnet_dir = desired_dir;
+                pa.magnet_dir = desired_dir;
             }
         }
 #endif
 
         // Update visualization force components
-        p.e_f_from_elctrns_for_vis = p.e_force_from_elctrns;
-        p.e_f_from_protons_for_vis = p.e_force_from_protons;
+        pa.e_f_from_elctrns_for_vis = pa.e_force_from_elctrns;
+        pa.e_f_from_protons_for_vis = pa.e_force_from_protons;
 
         // Relativistic integration: F = dp/dt
         // Update momentum from force
-        p.momentum = p.momentum + p.total_force * dt;
+        pa.momentum = pa.momentum + pa.total_force * dt;
 
         // Calculate velocity from relativistic momentum: v = pc/sqrt(m²c² + p²)
-        double p_mag_sq = magnitude_sq(p.momentum);
-        double denom = std::sqrt(p.mass * p.mass * C * C + p_mag_sq);
-        p.vel = p.momentum * (C / denom);
+        // Background on this energy-momentum relation: https://en.wikipedia.org/wiki/Energy%E2%80%93momentum_relation
+        double p_len_sq = magnitude_sq(pa.momentum);
+        double mass_c = pa.mass * C;
+        double mass_c_sq = mass_c * mass_c;
+        double denom_sq = p_len_sq + mass_c_sq;
+        // pa.vel = {0.0, 0.0, 0.0};
+        if (denom_sq > 0.0 && p_len_sq > 0.0)
+        {
+            // Compute β² = (|pa|c / E)² = p² / (p² + m²c²) and clamp it to [0,1] to handle rounding.
+            double beta_sq = p_len_sq / denom_sq;
+            if (beta_sq > 1.0)
+            {
+                beta_sq = 1.0;
+            }
+            else if (beta_sq < 0.0)
+            {
+                beta_sq = 0.0;
+            }
+            // Recover speed = βc guarded against floating-point overshoot of c.
+            double speed = std::sqrt(beta_sq) * C;
+            if (speed >= C)
+            {
+                speed = std::nextafter(C, 0.0); // Guard against floating-point overshoot.
+            }
+            // Momentum direction is safe because we already gate on |pa| > 0.
+            double p_len = std::sqrt(p_len_sq);
+            Vec3 direction = pa.momentum / p_len;
+            pa.vel = direction * speed;
+        }
+        else
+        {
+            std::cerr << "\n⚠️ False: denom_sq > 0.0 && p_len_sq > 0.0\n"
+                      << "  Denom_sq " << denom_sq << "   p_len_sq " << p_len_sq << "\n"
+                      << "  Particle: " << pa.short_name << " (" << (pa.type == ELECTRON ? "electron" : "proton") << ")\n"
+                      << "  c   = " << C << " m/s\n"
+                      << "  |p| = " << std::sqrt(p_len_sq) << " kg·m/s\n"
+                      << "  p   = " << pa.momentum << "\n"
+                      << "  m   = " << pa.mass << " kg\n"
+                      << "  dt  = " << dt << " s\n"
+                      << "  sim_time = " << ctx.simulation_time << " s\n"
+                      << "  step = " << ctx.n_time_steps.load() << "\n"
+                      << "  Breaking into debugger...\n"
+                      << std::flush;
+            triggerDebuggerBreak();
+        }
 
         // Sanity check: velocity should never exceed speed of light
-        double v_mag = magnitude(p.vel);
+        double v_mag = magnitude(pa.vel);
         if (v_mag > C)
         {
             std::cerr << "\n⚠️  RELATIVISTIC ERROR: Velocity exceeds speed of light!\n"
-                      << "  Particle: " << p.short_name << " (" << (p.type == ELECTRON ? "electron" : "proton") << ")\n"
+                      << "  Particle: " << pa.short_name << " (" << (pa.type == ELECTRON ? "electron" : "proton") << ")\n"
                       << "  |v| = " << std::scientific << std::setprecision(6) << v_mag << " m/s\n"
                       << "  c   = " << C << " m/s\n"
                       << "  |v|/c = " << (v_mag / C) << "\n"
-                      << "  |p| = " << std::sqrt(p_mag_sq) << " kg·m/s\n"
-                      << "  p   = " << p.momentum << "\n"
-                      << "  m   = " << p.mass << " kg\n"
+                      << "  |p| = " << std::sqrt(p_len_sq) << " kg·m/s\n"
+                      << "  p   = " << pa.momentum << "\n"
+                      << "  m   = " << pa.mass << " kg\n"
                       << "  dt  = " << dt << " s\n"
                       << "  sim_time = " << ctx.simulation_time << " s\n"
                       << "  step = " << ctx.n_time_steps.load() << "\n"
@@ -1316,23 +1359,23 @@ namespace
         }
 
         // Update position
-        p.prev_pos = p.pos;
-        Vec3 dist = p.vel * dt;
-        p.pos = p.pos + dist;
-        Vec3 actual_dist = p.pos - p.prev_pos;
+        pa.prev_pos = pa.pos;
+        Vec3 dist = pa.vel * dt;
+        pa.pos = pa.pos + dist;
+        Vec3 actual_dist = pa.pos - pa.prev_pos;
 
         // Set a flag when position wasn't updated because lack of precision.  Causes: dt too small and or velocity too small.
         double expected_dist_len = magnitude(dist);
         double actual_dist_len = magnitude(actual_dist);
-        p.dist_traveled_prev_step = actual_dist_len;
-        p.dist_traveled_since_last_log += actual_dist_len;
-        p.precision_loss_prev_step = expected_dist_len > 1e-30 && actual_dist_len == 0.0;
-        if (p.precision_loss_prev_step)
+        pa.dist_traveled_prev_step = actual_dist_len;
+        pa.dist_traveled_since_last_log += actual_dist_len;
+        pa.precision_loss_prev_step = expected_dist_len > 1e-30 && actual_dist_len == 0.0;
+        if (pa.precision_loss_prev_step)
         {
-            p.precision_loss_since_last_log = true; // Sticky flag - only cleared by interval logger
+            pa.precision_loss_since_last_log = true; // Sticky flag - only cleared by interval logger
         }
 
-        applyEnergyClamping(p, ctx);
+        applyEnergyClamping(pa, ctx);
     }
 
 } // namespace
@@ -1346,18 +1389,18 @@ void physics_calc_thread(SimulationContext *ctx)
         double dt = ctx->time_step_duration.load();
         double sim_time = ctx->simulation_time;
 
-        for (auto &p : ctx->particles)
+        for (auto &pa : ctx->particles)
         {
-            p.e_force = {0, 0, 0};
-            p.dipole_with_moving_charge_forces = {0, 0, 0};
-            p.e_force_from_elctrns = {0, 0, 0};
-            p.e_force_from_protons = {0, 0, 0};
-            p.B_field = {0, 0, 0};
-            p.dipole_dipole_force = {0, 0, 0};
-            current_phase = 2.0 * PI * p.frequency * sim_time + p.phase_offset;
-            p.charge = p.base_charge * (1.0 + cos(current_phase));
-            p.magnet_strength = p.base_magnet * (1.0 + cos(current_phase + PI));
-            p.prev_total_force = p.total_force;
+            pa.e_force = {0, 0, 0};
+            pa.dipole_with_moving_charge_forces = {0, 0, 0};
+            pa.e_force_from_elctrns = {0, 0, 0};
+            pa.e_force_from_protons = {0, 0, 0};
+            pa.B_field = {0, 0, 0};
+            pa.dipole_dipole_force = {0, 0, 0};
+            current_phase = 2.0 * PI * pa.frequency * sim_time + pa.phase_offset;
+            pa.charge = pa.base_charge * (1.0 + cos(current_phase));
+            pa.magnet_strength = pa.base_magnet * (1.0 + cos(current_phase + PI));
+            pa.prev_total_force = pa.total_force;
         }
 
         double min_dist_sq_this_step = std::numeric_limits<double>::max();
@@ -1479,8 +1522,8 @@ void physics_calc_thread(SimulationContext *ctx)
 
         for (size_t particle_idx = 0; particle_idx < ctx->particles.size(); ++particle_idx)
         {
-            auto &p = ctx->particles[particle_idx];
-            calcEnergyForParticle(p, *ctx, dt);
+            auto &pa = ctx->particles[particle_idx];
+            calcEnergyForParticle(pa, *ctx, dt);
         }
 
         enforceEscapeRadius(*ctx);

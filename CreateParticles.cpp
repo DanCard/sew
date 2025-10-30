@@ -249,8 +249,9 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
         p.magnetic_field_actor->SetVisibility(false);
 
         p.base_magnet = (type == ELECTRON) ? BOHR_MAGNETON : NUCLEAR_MAGNETON;
-        p.base_magnet = BOHR_MAGNETON;
-        p.base_magnet = PARTICLE_MAGNETON;
+        p.base_magnet = (type == ELECTRON) ? PARTICLE_MAGNETON : NUCLEAR_MAGNETON;
+        // p.base_magnet = BOHR_MAGNETON;
+        // p.base_magnet = PARTICLE_MAGNETON;
         p.magnet_dir = {0.0, 1.0, 0.0};
 
         if (USE_HALF_WAVE_PHASE_OFFSETS)
