@@ -186,7 +186,7 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
         // }
         std::cout << "  i " << i << p.short_name << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
         p.color = (type == ELECTRON) ? createBiasedRandomColor(RED_BIAS) : createBiasedRandomColor(BLUE_BIAS);
-        constexpr double ACTOR_RADIUS = 0.0095;
+        constexpr double ACTOR_RADIUS = 0.005;
         double actor_radius = (type == PROTON) ? ACTOR_RADIUS * 0.5 : ACTOR_RADIUS;
         RenderConfig::Geometry geo = (type == PROTON) ? RenderConfig::Geometry::Cone : RenderConfig::Geometry::Arrow;
         p.actor = createParticleActor(p.color, actor_radius, Vec3{0.0, 1.0, 0.0}, geo);
