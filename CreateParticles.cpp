@@ -126,7 +126,7 @@ static std::vector<Vec3> generateProtonPositions(int count, double target_radius
     return positions;
 }
 
-static void createParticles(SimulationContext &ctx, int count, ParticleType type, std::mt19937 &gen, int index)
+static void createParticles(SimulationContext &ctx, size_t count, ParticleType type, std::mt19937 &gen, size_t index)
 {
     constexpr double PARTICLE_BASE_RADIUS = 1e-13;
     constexpr double PROTON_NUCLEAR_RADIUS_R0 = 1.2e-15; // R ≈ R0 * A^(1/3) for nuclei
@@ -156,7 +156,7 @@ static void createParticles(SimulationContext &ctx, int count, ParticleType type
 
     // std::cout << "type: " << ((type == ELECTRON) ? "Electron" : "Proton") << enable_plain_vec_format;
 
-    for (int i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i)
     {
         ctx.particles.emplace_back();
         Particle &p = ctx.particles.back();

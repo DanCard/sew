@@ -32,7 +32,7 @@ enum ParticleType
 
 struct Particle
 {
-    int index;
+    size_t index;
     ParticleType type;
     std::string type_str;
     std::string short_name; // Example: E5

@@ -196,7 +196,7 @@ namespace
         static std::vector<std::ofstream> streams;
         static std::vector<bool> stream_initialized;
 
-        const std::size_t idx = static_cast<std::size_t>(particle.index);
+        const std::size_t idx = particle.index;
         if (idx >= streams.size())
         {
             streams.resize(idx + 1);
@@ -231,7 +231,7 @@ namespace
         static std::vector<std::ofstream> detail_streams;
         static std::vector<bool> detail_stream_initialized;
 
-        const std::size_t idx = static_cast<std::size_t>(particle.index);
+        const std::size_t idx = particle.index;
         if (idx >= detail_streams.size())
         {
             detail_streams.resize(idx + 1);
@@ -644,14 +644,21 @@ namespace
     struct ForcePairings
     {
         Particle *me;
-        Particle *ot; // Other
+        Particle *ot;      // Other
+        size_t idx1, idx2; // Same as me->index and ot->index.
         double dist;
         Vec3 e_force_vec;
-        Vec3 dip_dip_f_on_me;
+        Vec3 dip_dip_f_vec;
         // double dip_dip_len;
-        Vec3 dip_f_on_me_from_ot_moving_q;
+        // Force due to my dipole field interacting with other moving charge, which creates a B field.
+        Vec3 dipole_moving_charge_force;
         Vec3 B_total_from_ot_at_me;
     };
+
+    // Static storage for force pair data - eliminates per-timestep allocation
+    // and makes data available for debugging/logging outside calcPairForces
+    static ForcePairings force_pairs[8][8][2]; // [particle_i][particle_j][0=i's view, 1=j's view]
+    static bool force_pairs_initialized[8][8] = {false};
 
     struct ParticleForceChange
     {
@@ -669,20 +676,20 @@ namespace
 
     void calcTotalForces(ForcePairings fp[2], ParticleForceResult forces[2])
     {
-        for (int i = 0; i < 2; i++)
+        for (size_t i = 0; i < 2; i++)
         {
             forces[i].lorentz_f = fp[i].me->charge * cross(fp[i].me->vel, fp[i].B_total_from_ot_at_me);
-            forces[i].total_f_vec = fp[i].e_force_vec + fp[i].dip_dip_f_on_me + fp[i].dip_f_on_me_from_ot_moving_q + forces[i].lorentz_f;
+            forces[i].total_f_vec = fp[i].e_force_vec + fp[i].dip_dip_f_vec + fp[i].dipole_moving_charge_force + forces[i].lorentz_f;
             forces[i].total_f_len = magnitude(forces[i].total_f_vec);
         }
     }
 
     void calcForceChanges(ForcePairings fp[], ParticleForceResult forces[], ParticleForceChange changes[])
     {
-        for (int i = 0; i < 2; i++)
+        for (size_t i = 0; i < 2; i++)
         {
-            int idx1 = fp[i].me->index;
-            int idx2 = fp[i].ot->index;
+            size_t idx1 = fp[i].idx1;
+            size_t idx2 = fp[i].idx2;
             double total_f_prev = prev_total_force[idx1][idx2];
             changes[i].force_change = ((forces[i].total_f_len - total_f_prev) / forces[i].total_f_len) * 100;
 
@@ -713,7 +720,7 @@ namespace
         constexpr double FORCE_CHANGE_THRESHOLD = 2.5;
         constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 0.5;
 
-        for (int i = 0; i < 2; i++)
+        for (size_t i = 0; i < 2; i++)
         {
             if (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold)
             {
@@ -746,7 +753,7 @@ namespace
 
     void formatThresholdWarnings(std::ostringstream &text, ForcePairings fp[2], Thresh thresh[2])
     {
-        for (int i = 0; i < 2; i++)
+        for (size_t i = 0; i < 2; i++)
         {
             if (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold)
             {
@@ -787,7 +794,7 @@ namespace
             double force_pos_dot;
         } t[2];
 
-        for (int i = 0; i < 2; i++)
+        for (size_t i = 0; i < 2; i++)
         {
             t[i].dist_trav = fp[i].me->dist_traveled_prev_step;
             t[i].q_perc = (fp[i].me->charge / E_CHARGE) * 100.0f;
@@ -814,9 +821,9 @@ namespace
         }
         // << "  " << pfi.p2.short_name << " 💪 " << forces[1].total_f_len << scientific << "  Δ ∠ " << fixed << setw(5) << f_changes[1].angle_change_deg << " °  ∠ " << fixed << showpos << p2_force_pos_dot << noshowpos << scientific
         text << scientific
-             << "  Dd " << magnitude(fp[1].dip_dip_f_on_me)
+             << "  Dd " << magnitude(fp[1].dip_dip_f_vec)
              << "  E " << magnitude(fp[1].e_force_vec)
-             << "  Dmc " << magnitude(fp[1].dip_f_on_me_from_ot_moving_q) << " " << magnitude(fp[0].dip_f_on_me_from_ot_moving_q)
+             << "  Dmc " << magnitude(fp[1].dipole_moving_charge_force) << " " << magnitude(fp[0].dipole_moving_charge_force)
              << "  Lor " << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f)
              << "   dt " << ctx->time_step_duration << "  " << setw(11) << ctx->n_time_steps
              << "\n";
@@ -833,6 +840,7 @@ namespace
         using std::showpos;
 
         double force_pos_dot = dot(normalize(fp.me->pos), normalize(force.total_f_vec));
+        Vec3 r_me_to_ot = normalize(fp.ot->pos - fp.me->pos);
 
         std::ostringstream text;
         text.imbue(std::locale("")); // Causes commas in the number of time steps.
@@ -849,10 +857,13 @@ namespace
              << "  Δ% " << fixed << setw(5) << change.force_change
              << "  Δ ∠ " << fixed << setw(5) << change.angle_change_deg << " °"
              << "  ∠ " << fixed << showpos << force_pos_dot << noshowpos << scientific << setprecision(3)
-             << "  Dd " << magnitude(fp.dip_dip_f_on_me) << scientific << setprecision(2)
+             << "  Dd " << magnitude(fp.dip_dip_f_vec) << scientific << setprecision(2)
              << "  E " << magnitude(fp.e_force_vec)
-             << "  Dmc " << magnitude(fp.dip_f_on_me_from_ot_moving_q)
+             << "  Dmc " << magnitude(fp.dipole_moving_charge_force) << " ⮕" << fp.dipole_moving_charge_force
              << "  Lor " << magnitude(force.lorentz_f) << setprecision(1)
+             << "  μ⮕" << (fp.me->magnet_dir * fp.me->magnet_strength)
+             << "  v_ot⮕" << fp.ot->vel
+             << "  r̂⮕" << r_me_to_ot
              << "  dt " << ctx->time_step_duration << "  " << std::setw(11) << ctx->n_time_steps
              << "\n";
         return text.str();
@@ -879,7 +890,7 @@ namespace
 
         bool thres_reach_1st_time = false;
         Thresh thresh[2];
-        for (int i = 0; i < 2; i++)
+        for (size_t i = 0; i < 2; i++)
         {
             thresh[i].v_len = magnitude(fp[i].me->vel);
             thresh[i].planck_energy = calcAngularMomentumInPlanckUnits(fp[i].me->momentum, fp[i].me->pos);
@@ -917,7 +928,7 @@ namespace
             }
 
             // Each particle's specific information
-            for (int i = 0; i < 2; i++)
+            for (size_t i = 0; i < 2; i++)
             {
                 std::string p_info = formatParticleInfo(ctx, fp[i], forces[i], changes[i], thresh[i]);
                 writePerParticleDetailLog(p_info, *fp[i].me);
@@ -941,7 +952,7 @@ namespace
 
         constexpr double INTERESTING_CLOSE_DISTANCE = 2e-14;
 
-        if (fp[0].dist < INTERESTING_CLOSE_DISTANCE || magnitude(fp[0].dip_dip_f_on_me) > 1.0)
+        if (fp[0].dist < INTERESTING_CLOSE_DISTANCE || magnitude(fp[0].dip_dip_f_vec) > 1.0)
         {
             maybeLogPairDetailsWhenClose(ctx, fp, forces); // Sets forces array.
         }
@@ -951,26 +962,42 @@ namespace
         }
 
         // Update force history for next comparison
-        for (int i = 0; i < 2; i++)
+        for (size_t i = 0; i < 2; i++)
         {
-            int idx1 = fp[i].me->index;
-            int idx2 = fp[i].ot->index;
+            size_t idx1 = fp[i].idx1;
+            size_t idx2 = fp[i].idx2;
             prev_total_force[idx1][idx2] = forces[i].total_f_len;
             prev_force_direction[idx1][idx2] = normalize(forces[i].total_f_vec);
         }
     }
 
-    // Array used in detail logging.
-    void setForcePairingsArray(ForcePairings fp[2], Particle &p1, Particle &p2, double dist_len_safe, Vec3 e_force_vec)
+    // Get force pairings from static storage, initializing particle pointers on first call
+    ForcePairings *initAndGetForcePairings(size_t i, size_t j, Particle &p1, Particle &p2,
+                                           double dist_len_safe, Vec3 e_force_vec)
     {
-        fp[0].me = &p1;
-        fp[0].ot = &p2;
-        fp[1].me = &p2;
-        fp[1].ot = &p1;
+        ForcePairings *fp = force_pairs[i][j];
+
+        // Initialize particle pointers only on first call
+        if (!force_pairs_initialized[i][j])
+        {
+            fp[0].me = &p1;
+            fp[0].ot = &p2;
+            fp[1].me = &p2;
+            fp[1].ot = &p1;
+            fp[0].idx1 = i;
+            fp[0].idx2 = j;
+            fp[1].idx1 = j;
+            fp[1].idx2 = i;
+            force_pairs_initialized[i][j] = true;
+        }
+
+        // Update values each timestep
         fp[0].dist = dist_len_safe;
         fp[1].dist = dist_len_safe;
         fp[0].e_force_vec = e_force_vec * -1;
         fp[1].e_force_vec = e_force_vec;
+
+        return fp;
     }
     /*
         MAGNETIC FORCE CALCULATIONS
@@ -1004,7 +1031,7 @@ namespace
               - In calcPairForces: accumulate B-field contributions into pa.B_field
               - In calcEnergyForParticle: apply Lorentz force F = q(v × B_total)
     */
-    double calcPairForces(Particle &p1, Particle &p2, SimulationContext *ctx)
+    double calcPairForces(Particle &p1, Particle &p2, SimulationContext *ctx, size_t i, size_t j)
     {
         Vec3 dist_vec = p2.pos - p1.pos;
         double distance_len_sq = magnitude_sq(dist_vec);
@@ -1015,17 +1042,26 @@ namespace
         constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-40;
         double dist_len_sq_safe = distance_len_sq + FORCE_SOFTENING_FACTOR_SQ;
         double dist_len_safe = std::sqrt(dist_len_sq_safe);
-        Vec3 unit_dist_vec = dist_vec / dist_len_safe;
+        Vec3 unit_dist_vec_from_p1_to_p2 = dist_vec / dist_len_safe;
 
         // - = attractive force
         double e_force_scalar = (K_COULOMB * p1.charge * p2.charge) / dist_len_sq_safe;
-        Vec3 e_force_vec = unit_dist_vec * e_force_scalar;
+        Vec3 e_force_vec = unit_dist_vec_from_p1_to_p2 * e_force_scalar;
 
         p1.e_force -= e_force_vec;
         p2.e_force += e_force_vec;
 
-        ForcePairings fp[2]; // Used for detail logging.
-        setForcePairingsArray(fp, p1, p2, dist_len_safe, e_force_vec);
+        ForcePairings *fp;
+        if (ctx->particles.size() <= 8)
+        {
+            // Get static force pairings array (initialized on first call, updated each timestep)
+            fp = initAndGetForcePairings(i, j, p1, p2, dist_len_safe, e_force_vec);
+        }
+        else
+        {
+            cout << "force pairing array handles up to max 8 particles.";
+            triggerDebuggerBreak();
+        }
 
         // Track force sources for visualization
         Vec3 force_on_p1 = e_force_vec * -1.0;
@@ -1064,8 +1100,8 @@ namespace
         Vec3 p1_dipole_moment = p1.magnet_dir * p1.magnet_strength;
         Vec3 p2_dipole_moment = p2.magnet_dir * p2.magnet_strength;
 
-        double p1_moment_dot_rhat = dot(p1_dipole_moment, unit_dist_vec);
-        double p2_moment_dot_rhat = dot(p2_dipole_moment, unit_dist_vec);
+        double p1_moment_dot_rhat = dot(p1_dipole_moment, unit_dist_vec_from_p1_to_p2);
+        double p2_moment_dot_rhat = dot(p2_dipole_moment, unit_dist_vec_from_p1_to_p2);
         double mu1_dot_mu2 = dot(p1_dipole_moment, p2_dipole_moment);
 
         double softened_distance_to_the_fourth = dist_len_sq_safe * dist_len_sq_safe;
@@ -1074,17 +1110,17 @@ namespace
         // Force components from dipole-dipole interaction (see Jackson EM, eq. 5.58)
         Vec3 dipole_component_1 = p2_dipole_moment * p1_moment_dot_rhat;
         Vec3 dipole_component_2 = p1_dipole_moment * p2_moment_dot_rhat;
-        Vec3 dipole_component_3 = unit_dist_vec * mu1_dot_mu2;
-        Vec3 dipole_component_4 = unit_dist_vec * (-5.0 * p1_moment_dot_rhat * p2_moment_dot_rhat);
+        Vec3 dipole_component_3 = unit_dist_vec_from_p1_to_p2 * mu1_dot_mu2;
+        Vec3 dipole_component_4 = unit_dist_vec_from_p1_to_p2 * (-5.0 * p1_moment_dot_rhat * p2_moment_dot_rhat);
 
         Vec3 net_dipole_components = dipole_component_1 + dipole_component_2 +
                                      dipole_component_3 + dipole_component_4;
 
-        fp[1].dip_dip_f_on_me = net_dipole_components * dipole_force_prefactor;
-        fp[0].dip_dip_f_on_me = -1 * fp[1].dip_dip_f_on_me;
+        fp[1].dip_dip_f_vec = net_dipole_components * dipole_force_prefactor;
+        fp[0].dip_dip_f_vec = -1 * fp[1].dip_dip_f_vec;
 
-        p1.dipole_dipole_force += fp[0].dip_dip_f_on_me;
-        p2.dipole_dipole_force += fp[1].dip_dip_f_on_me;
+        p1.dipole_dipole_force += fp[0].dip_dip_f_vec;
+        p2.dipole_dipole_force += fp[1].dip_dip_f_vec;
 
         /*
             MAGNETIC INTERACTION 2 and 3 of 4: DIPOLE ↔ MOVING CHARGE B-FIELD
@@ -1107,7 +1143,7 @@ namespace
                 F = ∇(μ · B)
 
             For a dipole μ₂ in the field B₁ from particle 1's moving charge:
-                F₂ = (μ₀/4π) × (q₁/r³) × [3(μ₂ × v₁)·r̂ r̂ - (μ₂ × v₁)]
+                F₂ = (μ₀/4π) × (q₁/r³) × [(μ₂ × v₁) - 3(μ₂ × v₁)·r̂ r̂]
 
             References:
             https://en.wikipedia.org/wiki/Biot%E2%80%93Savart_law#Point_charge_at_constant_vel
@@ -1119,22 +1155,21 @@ namespace
 
         // Force on p2's dipole from p1's moving charge B-field
         Vec3 mu2_cross_v1 = cross(p2_dipole_moment, p1.vel);
-        double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec);
+        double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec_from_p1_to_p2);
         double charge_field_coeff_p1 = K_MAGNETIC * p1.charge * inverse_softened_distance_cubed;
-        fp[1].dip_f_on_me_from_ot_moving_q =
-            (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec) * charge_field_coeff_p1;
-
-        p2.dipole_with_moving_charge_forces += fp[1].dip_f_on_me_from_ot_moving_q;
+        fp[1].dipole_moving_charge_force =
+            (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec_from_p1_to_p2) * charge_field_coeff_p1;
 
         // Force on p1's dipole from p2's moving charge B-field
-        Vec3 unit_vec_from_p2_to_p1 = -1.0 * unit_dist_vec;
+        Vec3 unit_vec_from_p2_to_p1 = -1.0 * unit_dist_vec_from_p1_to_p2;
         Vec3 mu1_cross_v2 = cross(p1_dipole_moment, p2.vel);
         double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_vec_from_p2_to_p1);
         double charge_field_coeff_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
-        fp[0].dip_f_on_me_from_ot_moving_q =
-            (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
+        fp[0].dipole_moving_charge_force =
+            -1.0 * (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
 
-        p1.dipole_with_moving_charge_forces += fp[0].dip_f_on_me_from_ot_moving_q;
+        p2.dipole_with_moving_charge_forces += fp[1].dipole_moving_charge_force;
+        p1.dipole_with_moving_charge_forces += fp[0].dipole_moving_charge_force;
 
         /*
             MAGNETIC INTERACTIONS 4 of 4: MOVING CHARGES ↔ MAGNETIC FIELDS
@@ -1163,13 +1198,13 @@ namespace
         */
 
         // B-field at p2's location from p1's dipole
-        Vec3 dipole_field_projection_from_p1 = 3.0 * p1_moment_dot_rhat * unit_dist_vec;
+        Vec3 dipole_field_projection_from_p1 = 3.0 * p1_moment_dot_rhat * unit_dist_vec_from_p1_to_p2;
         Vec3 B_dipole_from_p1_at_p2 = (K_MAGNETIC / softened_distance_cubed) *
                                       (dipole_field_projection_from_p1 - p1_dipole_moment);
 
         // B-field at p2's location from p1's moving charge (Biot-Savart)
         Vec3 B_biot_savart_from_p1_at_p2 = (K_MAGNETIC * p1.charge / dist_len_sq_safe) *
-                                           cross(p1.vel, unit_dist_vec);
+                                           cross(p1.vel, unit_dist_vec_from_p1_to_p2);
 
         // Total B-field at p2 from p1 (both dipole and moving charge contributions)
         fp[1].B_total_from_ot_at_me = B_dipole_from_p1_at_p2 + B_biot_savart_from_p1_at_p2;
@@ -1344,6 +1379,7 @@ namespace
         {
             std::cerr << "\n⚠️  RELATIVISTIC ERROR: Velocity exceeds speed of light!\n"
                       << "  Particle: " << pa.short_name << " (" << (pa.type == ELECTRON ? "electron" : "proton") << ")\n"
+                      // << "  Dist = " <<
                       << "  |v| = " << std::scientific << std::setprecision(6) << v_mag << " m/s\n"
                       << "  c   = " << C << " m/s\n"
                       << "  |v|/c = " << (v_mag / C) << "\n"
@@ -1355,6 +1391,7 @@ namespace
                       << "  step = " << ctx.n_time_steps.load() << "\n"
                       << "  Breaking into debugger...\n"
                       << std::flush;
+            v_mag = C;
             triggerDebuggerBreak();
         }
 
@@ -1413,7 +1450,7 @@ void physics_calc_thread(SimulationContext *ctx)
             {
                 auto &p2 = ctx->particles[j];
                 auto &p1 = ctx->particles[i];
-                double distance_len_sq = calcPairForces(p1, p2, ctx);
+                double distance_len_sq = calcPairForces(p1, p2, ctx, i, j);
                 if (distance_len_sq < min_dist_sq_this_step)
                 {
                     min_dist_sq_this_step = distance_len_sq;
