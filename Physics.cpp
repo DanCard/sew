@@ -869,6 +869,8 @@ namespace
         return text.str();
     }
 
+    static bool did_we_log_this_step = false;
+
     /*
         Had a problem with huge forces at close distances.
         Code does detail logging in that case.
@@ -907,8 +909,9 @@ namespace
 
         if (should_log)
         {
+            did_we_log_this_step = true;
             // Change screenshot interval to 500ms when anomalies are detected
-            ctx->screenshot_interval_ms.store(500); // Doesn't work.  Resets below in current step.
+            ctx->screenshot_interval_ms.store(300); // Doesn't work.  Resets below in current step.
 
             std::ostringstream text;
 
@@ -936,9 +939,9 @@ namespace
         }
         else
         {
-            if (ctx->screenshot_interval_ms == 500) // Doesn't work.  Should only reset for specific particle.
+            if (!did_we_log_this_step && ctx->screenshot_interval_ms == 300)
             {
-                ctx->screenshot_interval_ms.store(1000);
+                ctx->screenshot_interval_ms.store(800);
             }
         }
     }
@@ -1166,7 +1169,7 @@ namespace
         double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_vec_from_p2_to_p1);
         double charge_field_coeff_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
         fp[0].dipole_moving_charge_force =
-            -1.0 * (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
+            (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
 
         p2.dipole_with_moving_charge_forces += fp[1].dipole_moving_charge_force;
         p1.dipole_with_moving_charge_forces += fp[0].dipole_moving_charge_force;
@@ -1443,6 +1446,7 @@ void physics_calc_thread(SimulationContext *ctx)
         double min_dist_sq_this_step = std::numeric_limits<double>::max();
         size_t closest_idx1 = 0;
         size_t closest_idx2 = 0;
+        did_we_log_this_step = false;
 
         for (size_t i = 0; i < ctx->particles.size(); ++i)
         {

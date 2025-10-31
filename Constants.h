@@ -8,7 +8,7 @@ constexpr double K_COULOMB = 8.98755179e9;
 constexpr double PI = 3.14159265358979323846;
 constexpr double K_MAGNETIC = 1e-7;            // mu_0 / (4 * PI)
 constexpr double BOHR_MAGNETON = 9.274e-24;    // J/T
-constexpr double PARTICLE_MAGNETON = 5e-24;    // J/T .  Hack!
+constexpr double PARTICLE_MAGNETON = 4e-24;    // J/T .  Hack!
 constexpr double NUCLEAR_MAGNETON = 5.051e-27; // J/T
 constexpr double C = 299792458.0;              // m/s
 
