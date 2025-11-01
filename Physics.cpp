@@ -1042,7 +1042,8 @@ namespace
         /*
             ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
         */
-        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-40;
+        // Ugly hack.  Would be nice if simulation could handle it with smaller values, or without.
+        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-15 * 1e-15;
         double dist_len_sq_safe = distance_len_sq + FORCE_SOFTENING_FACTOR_SQ;
         double dist_len_safe = std::sqrt(dist_len_sq_safe);
         Vec3 unit_dist_vec_from_p1_to_p2 = dist_vec / dist_len_safe;

@@ -131,7 +131,8 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
     constexpr double PARTICLE_BASE_RADIUS = 1e-13;
     constexpr double PROTON_NUCLEAR_RADIUS_R0 = 1.2e-15; // R ≈ R0 * A^(1/3) for nuclei
     std::uniform_real_distribution<> phase_dist(0.0, 2.0 * PI);
-    double random_pair_offset = 0.0;
+    double pair_base_phase = 0.0;
+
     double spawn_radius = PARTICLE_BASE_RADIUS * std::cbrt(count);
     // Theory doesn't work with measured nucleus.  Multiply by xx to make theory work.
     spawn_radius = PROTON_NUCLEAR_RADIUS_R0 * std::cbrt(count) * 50; // 50 = cheat to get things to work.
@@ -143,16 +144,17 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
             << " count=" << count << "\n";
         std::cout << log.str();
     }
-    else
-    {
-        spawn_radius *= 1.35;
-    }
+    // else
+    // {
+    //     spawn_radius *= 1.35;
+    // }
     std::vector<Vec3> proton_positions;
     if (type == PROTON)
     {
         proton_positions = generateProtonPositions(count, spawn_radius);
     }
-    std::uniform_real_distribution<> pos_dist(-spawn_radius, spawn_radius);
+    std::uniform_real_distribution<> pos_dist(-spawn_radius * 1.0, spawn_radius * 1.0);
+    std::uniform_real_distribution<> pos_dis2(-spawn_radius * 1.75, spawn_radius * 1.75);
 
     // std::cout << "type: " << ((type == ELECTRON) ? "Electron" : "Proton") << enable_plain_vec_format;
 
@@ -167,6 +169,33 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
         p.mass = (type == ELECTRON) ? M_ELECTRON : M_PROTON;
         p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
         p.frequency = (type == ELECTRON) ? F_ELECTRON : F_PROTON;
+        p.base_magnet = (type == ELECTRON) ? BOHR_MAGNETON : PROTON_MAGNETIC_MOMENT;
+        p.base_magnet = (type == ELECTRON) ? PARTICLE_MAGNETON : PROTON_MAGNETIC_MOMENT;
+        // p.base_magnet = BOHR_MAGNETON;
+        // p.base_magnet = PARTICLE_MAGNETON;
+        p.magnet_dir = {0.0, 1.0, 0.0};
+
+        if (USE_HALF_WAVE_PHASE_OFFSETS)
+        {
+            // Sequential mode: Each particle gets phase 0, π, 2π, 3π, ...
+            // This causes alternating magnetic moment directions
+            p.phase_offset = pair_base_phase;
+            pair_base_phase += PI;
+            std::cout << "  offset: " << p.phase_offset;
+        }
+        else
+        {
+            int phase_offset = 0;
+            // Paired random mode: Pairs of particles share a random base phase
+            // Even-indexed particles get a new random phase
+            // Odd-indexed particles get their partner's phase + π
+            if (i % 2 == 0)
+                pair_base_phase = phase_dist(gen);
+            else
+                phase_offset = PI;
+            p.phase_offset = pair_base_phase + phase_offset;
+        }
+
         /*
         if (count == 1 && type == PROTON)
         {
@@ -181,7 +210,11 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
         }
         else
         {
-            p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
+            // Put the high charge particles closer to center.  Put the low charge / high magnetic particles further away.
+            if (i % 2 == 0)
+                p.pos = {pos_dist(gen), pos_dist(gen), pos_dist(gen)};
+            else
+                p.pos = {pos_dis2(gen), pos_dis2(gen), pos_dis2(gen)};
         }
         // }
         std::cout << "  i " << i << p.short_name << " r=" << std::setprecision(1) << magnitude(p.pos) << " pos=" << p.pos;
@@ -247,28 +280,6 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
         p.dipole_dipole_force_actor->SetVisibility(false);
         p.moving_charge_force_actor->SetVisibility(false);
         p.magnetic_field_actor->SetVisibility(false);
-
-        p.base_magnet = (type == ELECTRON) ? BOHR_MAGNETON : NUCLEAR_MAGNETON;
-        p.base_magnet = (type == ELECTRON) ? PARTICLE_MAGNETON : NUCLEAR_MAGNETON;
-        // p.base_magnet = BOHR_MAGNETON;
-        // p.base_magnet = PARTICLE_MAGNETON;
-        p.magnet_dir = {0.0, 1.0, 0.0};
-
-        if (USE_HALF_WAVE_PHASE_OFFSETS)
-        {
-            p.phase_offset = random_pair_offset;
-            random_pair_offset += PI;
-            std::cout << "  offset: " << p.phase_offset;
-        }
-        else if (i % 2 == 0)
-        {
-            random_pair_offset = phase_dist(gen);
-            p.phase_offset = random_pair_offset;
-        }
-        else
-        {
-            p.phase_offset = random_pair_offset + PI;
-        }
     }
     std::cout << "\n";
 }
