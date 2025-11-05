@@ -147,7 +147,8 @@ struct SimulationContext
     // Screenshot session
     std::string screenshot_session_dir;
     std::atomic<int> screenshot_counter{0};
-    std::atomic<int> screenshot_interval_ms{3000}; // Default 3000ms (3 seconds), changes to 500ms when anomalies detected
+    std::atomic<int> screenshot_interval_ms{1000}; // Default 1000ms (1 second), switches to faster when anomalies detected
+    std::atomic<bool> use_pbo_capture{true}; // PBO-based async screenshot capture enabled by default
     bool has_initial_camera_pose = false;
     Vec3 initial_camera_position{0.0, 0.0, 0.0};
     Vec3 initial_camera_focal_point{0.0, 0.0, 0.0};

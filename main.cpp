@@ -39,28 +39,49 @@ SimulationContext g_ctx;
 int parseArguments(int argc, char *argv[])
 {
     int num_electrons = 1;
-    if (argc > 1)
+
+    for (int i = 1; i < argc; ++i)
     {
-        try
+        std::string arg(argv[i]);
+
+        if (arg == "--help" || arg == "-h")
         {
-            num_electrons = std::stoi(argv[1]);
-            if (num_electrons <= 0)
+            std::cout << "\nUsage: " << argv[0] << " [num_electrons]\n\n"
+                      << "Arguments:\n"
+                      << "  num_electrons              Number of electrons to simulate (default: 1)\n"
+                      << "  --help, -h                 Show this help message\n\n"
+                      << "Example:\n"
+                      << "  " << argv[0] << " 2         # Simulate 2 electrons\n"
+                      << std::endl;
+            std::exit(0);
+        }
+        else
+        {
+            // Try to parse as number of electrons
+            try
             {
-                std::cerr << "Number of electrons must be positive. Using default of 1." << std::endl;
-                num_electrons = 1;
+                num_electrons = std::stoi(arg);
+                if (num_electrons <= 0)
+                {
+                    std::cerr << "Number of electrons must be positive. Using default of 1." << std::endl;
+                    num_electrons = 1;
+                }
+            }
+            catch (const std::exception &e)
+            {
+                std::cerr << "Unknown argument: " << arg << " (use --help for usage)" << std::endl;
             }
         }
-        catch (const std::exception &e)
-        {
-            std::cerr << "Invalid number of electrons. Using default of 1. Error: " << e.what() << std::endl;
-            num_electrons = 1;
-        }
     }
+
     return num_electrons;
 }
 
 int main(int argc, char *argv[])
 {
+    // Parse command-line arguments
+    int num_electrons = parseArguments(argc, argv);
+
     // --- Create screenshot session directory ---
     auto now = std::chrono::system_clock::now();
     auto time_t_now = std::chrono::system_clock::to_time_t(now);
@@ -90,7 +111,6 @@ int main(int argc, char *argv[])
     constexpr int DEFAULT_WINDOW_HEIGHT = 1080;
     constexpr long TIMER_INTERVAL_MS = 16;
 
-    int num_electrons = parseArguments(argc, argv);
     initializeParticles(g_ctx, num_electrons);
 
     vtkNew<vtkRenderer> renderer;

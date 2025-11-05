@@ -26,6 +26,7 @@ add_executable(AtomSimulation
   SaveWindowGeometry.cpp
   Screenshot.cpp
   IOManager.cpp
+  PBOScreenshotCapture.cpp
 )
 
 # Modern VTK linking

@@ -4,6 +4,7 @@
 #include "Hud.h"
 #include "Screenshot.h"
 #include "IOManager.h"
+#include "PBOScreenshotCapture.h"
 
 #include <vtkObject.h>
 #include <vtkTimerLog.h>
@@ -18,18 +19,64 @@
 #include <iostream>
 #include <iomanip>
 #include <cstdlib>
+#include <memory>
 
 #include "Rendering.h"
 
+// Global PBO capture instance (created on first use)
+static std::unique_ptr<PBOScreenshotCapture> g_pbo_capture;
+
 void handlePeriodicScreenshot(SimulationContext *ctx)
 {
+    if (!ctx->render_window || !ctx->io_manager)
+    {
+        return;
+    }
+
     auto now = std::chrono::steady_clock::now();
     auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - ctx->last_screenshot_time).count();
     int screenshot_interval = ctx->screenshot_interval_ms.load();
 
-    if (elapsed >= screenshot_interval)
+    // PBO-based asynchronous capture path
+    if (ctx->use_pbo_capture.load())
     {
-        if (ctx->render_window && ctx->io_manager)
+        // Initialize PBO capture on first use
+        if (!g_pbo_capture)
+        {
+            int* size = ctx->render_window->GetSize();
+            g_pbo_capture = std::make_unique<PBOScreenshotCapture>(size[0], size[1]);
+
+            if (!g_pbo_capture->isInitialized())
+            {
+                std::cerr << "Failed to initialize PBO capture. Falling back to synchronous mode." << std::endl;
+                ctx->use_pbo_capture = false;
+                g_pbo_capture.reset();
+                return;
+            }
+
+            std::cout << "PBO screenshot capture initialized successfully" << std::endl;
+        }
+
+        // Initiate async capture every frame (returns immediately)
+        if (elapsed >= screenshot_interval)
+        {
+            g_pbo_capture->initiateCapture(ctx->render_window);
+            ctx->last_screenshot_time = now;
+        }
+
+        // Try to retrieve completed captures (non-blocking)
+        // This may return nullptr if no capture is ready yet
+        vtkSmartPointer<vtkImageData> completedImage = g_pbo_capture->tryRetrieveCompletedCapture();
+        if (completedImage)
+        {
+            // Pass to IOManager for async PNG encoding/writing
+            ctx->io_manager->request_periodic_screenshot(completedImage);
+        }
+    }
+    // Traditional synchronous capture path (fallback)
+    else
+    {
+        if (elapsed >= screenshot_interval)
         {
             vtkNew<vtkWindowToImageFilter> windowToImageFilter;
             windowToImageFilter->SetInput(ctx->render_window);
