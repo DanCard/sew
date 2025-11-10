@@ -697,31 +697,31 @@ bool shouldLogPairAnomalies(ForcePairings fp[2], Thresh thresh[2], ParticleForce
     continue_logging -= 1;
     return true;
   }
-  if (fp[0].dist < 9e-17)  // Lower the distance to decrease logging.
-    return true;
-
   constexpr double FEMTOMETER = 1e-15;
   constexpr double CLOSE = 5 * FEMTOMETER;
+  if (fp[0].dist < 2*FEMTOMETER)  // Lower the distance to decrease logging.
+    return true;
+
   // constexpr double VERY_CLOSE = 1 * FEMTOMETER;
   constexpr double FORCE_CHANGE_THRESHOLD = 2.5;
   constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 0.5;
 
   for (size_t i = 0; i < 2; i++) {
     if (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold) {
-      continue_logging = 8;
+      continue_logging = 128;
       return true;
     }
     if (thresh[i].exceeded_planck_threshold && !fp[i].me->has_logged_planck_threshold) {
-      continue_logging = 8;
+      continue_logging = 128;
       return true;
     }
     if (fp[i].dist < CLOSE) {
       if (std::fabs(changes[i].force_change) > FORCE_CHANGE_THRESHOLD) {
-        continue_logging = 8;
+        continue_logging = 128;
         return true;
       }
       if (std::fabs(changes[i].angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG) {
-        continue_logging = 8;
+        continue_logging = 128;
         return true;
       }
     }
@@ -853,7 +853,7 @@ void maybeLogPairDetailsWhenClose(SimulationContext *ctx, ForcePairings fp[2], P
     thresh[i].v_len = magnitude(fp[i].me->vel);
     thresh[i].planck_energy = calcAngularMomentumInPlanckUnits(fp[i].me->momentum, fp[i].me->pos);
     constexpr double SPEED_THRESHOLD = 0.95 * C;  // 95% of speed of light (m/s)
-    constexpr float PLANCK_THRESHOLD = 100.0;
+    constexpr float PLANCK_THRESHOLD = 50.0;
     thresh[i].reached_v_threshold = thresh[i].v_len >= SPEED_THRESHOLD;
     thresh[i].exceeded_planck_threshold = thresh[i].planck_energy > PLANCK_THRESHOLD;
     thres_reach_1st_time = thres_reach_1st_time || (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold);
