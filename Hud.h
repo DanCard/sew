@@ -7,4 +7,3 @@ class vtkRenderWindowInteractor;
 
 void SetupUI(vtkRenderer* renderer, vtkRenderWindowInteractor* interactor, SimulationContext& ctx);
 void updateUI(SimulationContext* ctx);
-

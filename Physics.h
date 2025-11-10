@@ -1,6 +1,7 @@
 #pragma once
 
 #include <utility>
+
 #include "Types.h"
 
 std::pair<double, double> calculateTotalElectronEnergy(const SimulationContext &ctx);

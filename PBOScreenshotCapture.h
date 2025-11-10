@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vtkSmartPointer.h>
+
 #include <array>
 #include <cstddef>
 
@@ -26,65 +27,64 @@ using GLsync = struct __GLsync*;
  *   2. Call initiateCapture() to start async transfer from framebuffer
  *   3. Call tryRetrieveCompletedCapture() 2+ frames later to get result
  */
-class PBOScreenshotCapture
-{
-public:
-    /**
-     * Constructor
-     * @param width Window width in pixels
-     * @param height Window height in pixels
-     */
-    PBOScreenshotCapture(int width, int height);
+class PBOScreenshotCapture {
+ public:
+  /**
+   * Constructor
+   * @param width Window width in pixels
+   * @param height Window height in pixels
+   */
+  PBOScreenshotCapture(int width, int height);
 
-    /**
-     * Destructor - cleans up OpenGL resources
-     */
-    ~PBOScreenshotCapture();
+  /**
+   * Destructor - cleans up OpenGL resources
+   */
+  ~PBOScreenshotCapture();
 
-    /**
-     * Initiates an asynchronous screenshot capture.
-     * Returns immediately without blocking while GPU performs DMA transfer.
-     *
-     * @param renWin VTK render window to capture from
-     */
-    void initiateCapture(vtkRenderWindow* renWin);
+  /**
+   * Initiates an asynchronous screenshot capture.
+   * Returns immediately without blocking while GPU performs DMA transfer.
+   *
+   * @param renWin VTK render window to capture from
+   */
+  void initiateCapture(vtkRenderWindow* renWin);
 
-    /**
-     * Attempts to retrieve a completed screenshot capture.
-     * Non-blocking: returns nullptr if no capture is ready yet.
-     *
-     * @return vtkImageData containing RGB image, or nullptr if not ready
-     */
-    vtkSmartPointer<vtkImageData> tryRetrieveCompletedCapture();
+  /**
+   * Attempts to retrieve a completed screenshot capture.
+   * Non-blocking: returns nullptr if no capture is ready yet.
+   *
+   * @return vtkImageData containing RGB image, or nullptr if not ready
+   */
+  vtkSmartPointer<vtkImageData> tryRetrieveCompletedCapture();
 
-    /**
-     * Updates window dimensions (e.g., if window was resized).
-     * Recreates PBO buffers with new size.
-     *
-     * @param width New window width in pixels
-     * @param height New window height in pixels
-     */
-    void updateDimensions(int width, int height);
+  /**
+   * Updates window dimensions (e.g., if window was resized).
+   * Recreates PBO buffers with new size.
+   *
+   * @param width New window width in pixels
+   * @param height New window height in pixels
+   */
+  void updateDimensions(int width, int height);
 
-    /**
-     * Returns true if PBO capture is properly initialized
-     */
-    bool isInitialized() const { return initialized; }
+  /**
+   * Returns true if PBO capture is properly initialized
+   */
+  bool isInitialized() const { return initialized; }
 
-private:
-    void initializePBOs();
-    void cleanupPBOs();
-    void makeContextCurrent(vtkRenderWindow* renWin);
+ private:
+  void initializePBOs();
+  void cleanupPBOs();
+  void makeContextCurrent(vtkRenderWindow* renWin);
 
-    static constexpr int NUM_PBOS = 3;  // Triple buffering
+  static constexpr int NUM_PBOS = 3;  // Triple buffering
 
-    int width;
-    int height;
-    size_t buffer_size;  // width * height * 3 (RGB)
-    bool initialized;
+  int width;
+  int height;
+  size_t buffer_size;  // width * height * 3 (RGB)
+  bool initialized;
 
-    std::array<GLuint, NUM_PBOS> pbo_ids;
-    std::array<GLsync, NUM_PBOS> fence_syncs;
-    int current_pbo_index;
-    int frames_since_init;  // Track frames to ensure 2-frame delay before first read
+  std::array<GLuint, NUM_PBOS> pbo_ids;
+  std::array<GLsync, NUM_PBOS> fence_syncs;
+  int current_pbo_index;
+  int frames_since_init;  // Track frames to ensure 2-frame delay before first read
 };

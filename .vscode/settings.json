@@ -1,4 +1,19 @@
 {
+    // C++ formatting settings - Google style with 2-space indentation
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true,
+    "editor.detectIndentation": false,
+    "[cpp]": {
+        "editor.tabSize": 2,
+        "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd"
+    },
+    "[c]": {
+        "editor.tabSize": 2,
+        "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd"
+    },
+    "C_Cpp.formatting": "clangFormat",
+    "C_Cpp.clang_format_style": "file",
+
     "files.associations": {
         "**/*.COBOL*{,/*}": "cobol",
         "**/*.COB*{,/*}": "cobol",

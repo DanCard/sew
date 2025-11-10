@@ -7,4 +7,3 @@ class vtkRenderWindow;
 std::string getWindowConfigPath();
 void saveWindowGeometry(vtkRenderWindow* renWin);
 void loadWindowGeometry(vtkRenderWindow* renWin);
-
