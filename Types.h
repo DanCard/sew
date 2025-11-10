@@ -83,6 +83,11 @@ struct Particle
     bool has_logged_v_threshold = false;      // Track if we've logged reaching 90% speed of light
     bool has_logged_planck_threshold = false; // Track if we've logged exceeding Planck energy threshold (mvr/ℏ > 100)
 
+    // Nearest neighbor tracking (for escape velocity logging)
+    size_t nearest_neighbor_idx = 0;               // Index of nearest particle
+    double nearest_neighbor_dist_sq = 0.0;         // Distance squared to nearest particle (working variable, not thread-safe)
+    double nearest_neighbor_dist_sq_log = 0.0;     // Distance squared to nearest particle (for logging, set after physics complete)
+
     vtkSmartPointer<vtkLODActor> actor;
     vtkSmartPointer<vtkTransform> actor_transform;
     // Non-uniform scale applied after orienting the actor; electrons widen in the dipole plane,

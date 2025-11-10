@@ -48,6 +48,12 @@ static std::string format_exp(double val)
 /**
  * Calculate relativistic kinetic energy from momentum
  * KE = √(p²c² + m²c⁴) - mc²
+ *
+ * This is equivalent to KE = (γ - 1)mc² where γ = 1/√(1 - v²/c²), but uses momentum
+ * directly, which is more efficient when momentum is already available.
+ *
+ * For relative motion calculations (escape velocity), use the velocity-based formula
+ * KE = (γ - 1)μc² with reduced mass μ, calculated from relative velocity.
  */
 static inline double calcRelativisticKineticEnergy(const Vec3 &momentum, double mass)
 {
@@ -65,6 +71,78 @@ static inline float calcAngularMomentumInPlanckUnits(const Vec3 &momentum, const
 {
     double L = magnitude(momentum) * magnitude(position);
     return static_cast<float>((L / PLANCK) * 100.0);
+}
+
+/**
+ * Escape velocity statistics for a particle pair
+ */
+struct EscapeVelocityStats
+{
+    double v_relative;        // Relative velocity magnitude (m/s)
+    double KE_rel;       // Relativistic kinetic energy of relative motion (J)
+    double PE_eff;       // Effective potential energy F·r (J)
+    double energy_ratio; // KE/PE ratio
+    bool moving_apart;   // True if particles are moving away from each other
+    bool can_escape;     // True if KE >= PE AND moving apart
+};
+
+/**
+ * Calculate escape velocity statistics for a particle pair
+ *
+ * @param p1 First particle
+ * @param p2 Second particle
+ * @param distance Distance between particles (m)
+ * @param force_mag Total force magnitude on p1 (N)
+ * @return EscapeVelocityStats structure with all escape velocity data
+ */
+static inline EscapeVelocityStats calcEscapeVelocityStats(const Particle &p1, const Particle &p2,
+                                                          double distance, double force_mag)
+{
+    EscapeVelocityStats stats;
+    /*
+    For a particle to escape, its kinetic energy must equal (or exceed) the potential energy:
+    KE ≥ PE
+    (1/2)mv² ≥ ∫F dr
+
+    For a force that goes as F ~ 1/r² (like Coulomb force), the potential energy is:
+    PE = ∫F dr = ∫(k/r²)dr = k/r
+
+    Since F = k/r² at the current position, we have k = F·r², so:
+    PE = F·r²/r = F·r
+
+    Setting KE = PE: (1/2)mv² = F·r
+    Solving for v:   v_escape = sqrt(2·F·r/m)
+
+    Why Reduced Mass?
+    For a two-body problem (both particles moving), we use reduced mass μ = (m₁·m₂)/(m₁+m₂) because the
+    kinetic energy of the system in the center-of-mass frame is: KE_total = (1/2)μ·v_rel²
+    */
+
+    // Calculate relative velocity
+    Vec3 rel_vel = p1.vel - p2.vel;
+    stats.v_relative = magnitude(rel_vel);
+
+    // Calculate reduced mass: μ = (m1 * m2) / (m1 + m2)
+    double reduced_mass = (p1.mass * p2.mass) / (p1.mass + p2.mass);
+
+    // Calculate relativistic kinetic energy of relative motion: KE = (γ - 1)μc²
+    double v_rel_sq = stats.v_relative * stats.v_relative;
+    double beta_sq = v_rel_sq / (C * C);
+    double gamma = 1.0 / std::sqrt(1.0 - beta_sq);
+    stats.KE_rel = (gamma - 1.0) * reduced_mass * C * C;
+
+    // Calculate effective potential energy: PE = F·r
+    stats.PE_eff = force_mag * distance;
+
+    // Check if particles are moving apart
+    Vec3 rel_pos = p2.pos - p1.pos; // Vector from p1 to p2
+    stats.moving_apart = dot(rel_vel, rel_pos) > 0.0;
+
+    // Can escape if KE >= PE AND moving apart
+    stats.can_escape = (stats.KE_rel >= stats.PE_eff) && stats.moving_apart;
+    stats.energy_ratio = stats.KE_rel / stats.PE_eff;
+
+    return stats;
 }
 
 namespace
@@ -445,20 +523,10 @@ namespace
     void logParticleProximity(const Particle &pa, size_t idx, const SimulationContext &ctx,
                               size_t prev_highest_energy_idx, int n_logs)
     {
-        // Find nearest particle
-        size_t nearest_idx = 0;
-        double min_dist_sq = std::numeric_limits<double>::max();
-        for (size_t j = 0; j < ctx.particles.size(); ++j)
-        {
-            if (idx == j)
-                continue;
-            double dist_sq = magnitude_sq(pa.pos - ctx.particles[j].pos);
-            if (dist_sq < min_dist_sq)
-            {
-                min_dist_sq = dist_sq;
-                nearest_idx = j;
-            }
-        }
+        // Use pre-calculated nearest neighbor data from physics thread
+        size_t nearest_idx = pa.nearest_neighbor_idx;
+        double min_dist_sq = pa.nearest_neighbor_dist_sq_log; // Use logging version to avoid race condition
+        double distance = std::sqrt(min_dist_sq);
 
         // Energy highlight marker
         std::ostringstream highlight;
@@ -468,9 +536,28 @@ namespace
         // Nearest neighbor info
         std::ostringstream near_info;
         near_info << " Near " << std::setprecision(2) << std::setw(7)
-                  << std::sqrt(min_dist_sq) << " to "
+                  << distance << " to "
                   << ctx.particles[nearest_idx].type_str + std::to_string(nearest_idx);
         appendLines(near_info.str());
+
+        // If particles are closer than ESCAPE_VEL_LOG_THRESHOLD, log escape velocity statistics
+        if (distance < ESCAPE_VEL_LOG_THRESHOLD)
+        {
+            const Particle &neighbor = ctx.particles[nearest_idx];
+
+            // Calculate escape velocity statistics using shared helper function
+            double force_mag = magnitude(pa.total_force);
+            EscapeVelocityStats esc = calcEscapeVelocityStats(pa, neighbor, distance, force_mag);
+
+            // Log escape statistics
+            std::ostringstream esc_vel_info;
+            esc_vel_info << "  KE " << std::scientific << std::setprecision(2) << esc.KE_rel
+                         << "  PE " << esc.PE_eff
+                         << "  v_relative " << esc.v_relative << " (" << std::fixed << std::setprecision(3) << (esc.v_relative / C) << "c)"
+                         << "  ratio " << std::setprecision(3) << esc.energy_ratio
+                         << (esc.can_escape ? " ✓ESC " : " BOUND");
+            appendLines(esc_vel_info.str());
+        }
 
         // Angle between position and velocity
         std::ostringstream angle_value;
@@ -824,8 +911,14 @@ namespace
              << "  Dd " << magnitude(fp[1].dip_dip_f_vec)
              << "  E " << magnitude(fp[1].e_force_vec)
              << "  Dmc " << magnitude(fp[1].dipole_moving_charge_force) << " " << magnitude(fp[0].dipole_moving_charge_force)
-             << "  Lor " << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f)
-             << "   dt " << ctx->time_step_duration << "  " << setw(11) << ctx->n_time_steps
+             << "  Lor " << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f);
+
+        // Add escape velocity statistics
+        EscapeVelocityStats esc = calcEscapeVelocityStats(*fp[0].me, *fp[1].me, fp[0].dist, forces[0].total_f_len);
+        text << scientific << setprecision(2)
+             << "  KE/PE " << fixed << setprecision(3) << esc.energy_ratio
+             << (esc.can_escape ? " ✓" : " ✗")
+             << "   dt " << scientific << ctx->time_step_duration << "  " << setw(11) << ctx->n_time_steps
              << "\n";
     }
 
@@ -1043,7 +1136,7 @@ namespace
             ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
         */
         // Ugly hack.  Would be nice if simulation could handle it with smaller values, or without.
-        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-15 * 1e-15;
+        constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-16 * 1e-16;
         double dist_len_sq_safe = distance_len_sq + FORCE_SOFTENING_FACTOR_SQ;
         double dist_len_safe = std::sqrt(dist_len_sq_safe);
         Vec3 unit_dist_vec_from_p1_to_p2 = dist_vec / dist_len_safe;
@@ -1228,6 +1321,18 @@ namespace
         fp[0].B_total_from_ot_at_me = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
         p1.B_field += fp[0].B_total_from_ot_at_me;
 
+        // Track nearest neighbor for each particle (for escape velocity logging)
+        if (distance_len_sq < p1.nearest_neighbor_dist_sq)
+        {
+            p1.nearest_neighbor_dist_sq = distance_len_sq;
+            p1.nearest_neighbor_idx = j;
+        }
+        if (distance_len_sq < p2.nearest_neighbor_dist_sq)
+        {
+            p2.nearest_neighbor_dist_sq = distance_len_sq;
+            p2.nearest_neighbor_idx = i;
+        }
+
         // Log details near singularities
         maybeLogPairDetails(ctx, fp);
         return distance_len_sq;
@@ -1297,6 +1402,7 @@ namespace
         pa.dipole_dipole_force_log = pa.dipole_dipole_force;
         pa.lorentz_force_log = pa.lorentz_force;
         pa.B_field_log = pa.B_field;
+        pa.nearest_neighbor_dist_sq_log = pa.nearest_neighbor_dist_sq;
 
 #if !CALCULATE_MAGNET_DIR_IN_RENDER_THREAD
         // Update magnetic dipole direction to align with local B-field
@@ -1442,6 +1548,8 @@ void physics_calc_thread(SimulationContext *ctx)
             pa.charge = pa.base_charge * (1.0 + cos(current_phase));
             pa.magnet_strength = pa.base_magnet * (1.0 + cos(current_phase + PI));
             pa.prev_total_force = pa.total_force;
+            // Initialize nearest neighbor tracking for this timestep
+            pa.nearest_neighbor_dist_sq = std::numeric_limits<double>::max();
         }
 
         double min_dist_sq_this_step = std::numeric_limits<double>::max();
@@ -1478,7 +1586,7 @@ void physics_calc_thread(SimulationContext *ctx)
 
         if (ctx->proximity_slowdown_enabled.load())
         {
-            constexpr double PROXIMITY_SLOWDOWN_FACTOR = 0.01; // Slow down to 1% of DEFAULT_TIME_STEP when very close
+            constexpr double PROXIMITY_SLOWDOWN_FACTOR = 0.001; // Slow down of DEFAULT_TIME_STEP when very close
             double slow_dt = DEFAULT_TIME_STEP * PROXIMITY_SLOWDOWN_FACTOR;
 
             // Skip proximity slowdown if user's baseline is already slower than our target
