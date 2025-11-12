@@ -165,8 +165,8 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const Vec3 &color_rgb, double r
 ForceArrowComponents createForceArrowActor(const Vec3 &color_rgb) {
   vtkNew<vtkArrowSource> arrow_source;
   arrow_source->SetTipLength(0.25);
-  arrow_source->SetTipRadius(0.05);
-  arrow_source->SetShaftRadius(0.01);
+  arrow_source->SetTipRadius(0.03);   // Reduced from 0.05 for thinner arrows
+  arrow_source->SetShaftRadius(0.006); // Reduced from 0.01 for thinner arrows
   arrow_source->SetShaftResolution(16);
   arrow_source->SetTipResolution(24);
 
@@ -176,7 +176,7 @@ ForceArrowComponents createForceArrowActor(const Vec3 &color_rgb) {
   vtkNew<vtkActor> actor;
   actor->SetMapper(mapper);
   actor->GetProperty()->SetColor(color_rgb[0], color_rgb[1], color_rgb[2]);
-  actor->GetProperty()->SetOpacity(0.8);
+  actor->GetProperty()->SetOpacity(0.35);  // Reduced from 0.8 for more transparency
   actor->GetProperty()->SetLighting(false);
   actor->PickableOff();
 

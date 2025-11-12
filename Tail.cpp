@@ -16,7 +16,7 @@ void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled
     double last_pos[3];
     p.tail_actors.front()->GetPosition(last_pos);
     Vec3 last_pos_vec = {last_pos[0], last_pos[1], last_pos[2]};
-    constexpr double TAIL_UPDATE_DISTANCE_SQ = 0.00005;
+    constexpr double TAIL_UPDATE_DISTANCE_SQ = 0.00001;
     if (magnitude_sq(scaled_pos - last_pos_vec) > TAIL_UPDATE_DISTANCE_SQ) {
       should_update_tail = true;
     }
@@ -27,7 +27,7 @@ void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled
       ctx->renderer->RemoveActor(p.tail_actors.back());
       p.tail_actors.pop_back();
     }
-    constexpr double TAIL_ACTOR_RADIUS = 0.001;
+    constexpr double TAIL_ACTOR_RADIUS = 0.0005;
     vtkSmartPointer<vtkActor> tail_sphere =
         createParticleActor(p.color, TAIL_ACTOR_RADIUS * distance_scale, Vec3{0.0, 1.0, 0.0});
     TagParticleIndex(tail_sphere, particle_idx);

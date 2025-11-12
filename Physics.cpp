@@ -112,18 +112,18 @@ static inline EscapeVelocityStats calcEscapeVelocityStats(const Particle &p1, co
   kinetic energy of the system in the center-of-mass frame is: KE_total = (1/2)μ·v_rel²
   */
 
-  // Calculate relative velocity
+  // Calculate relative velocity (for logging purposes)
   Vec3 rel_vel = p1.vel - p2.vel;
   stats.v_relative = magnitude(rel_vel);
 
   // Calculate reduced mass: μ = (m1 * m2) / (m1 + m2)
   double reduced_mass = (p1.mass * p2.mass) / (p1.mass + p2.mass);
 
-  // Calculate relativistic kinetic energy of relative motion: KE = (γ - 1)μc²
-  double v_rel_sq = stats.v_relative * stats.v_relative;
-  double beta_sq = v_rel_sq / (C * C);
-  double gamma = 1.0 / std::sqrt(1.0 - beta_sq);
-  stats.KE_rel = (gamma - 1.0) * reduced_mass * C * C;
+  // Calculate relativistic kinetic energy using momentum-based formula (more stable)
+  // Use relative momentum: p_rel = p1 - p2
+  // Then: KE = √(p_rel²c² + μ²c⁴) - μc²
+  Vec3 rel_momentum = p1.momentum - p2.momentum;
+  stats.KE_rel = calcRelativisticKineticEnergy(rel_momentum, reduced_mass);
 
   // Calculate effective potential energy: PE = F·r
   stats.PE_eff = force_mag * distance;
@@ -135,6 +135,16 @@ static inline EscapeVelocityStats calcEscapeVelocityStats(const Particle &p1, co
   // Can escape if KE >= PE AND moving apart
   stats.can_escape = (stats.KE_rel >= stats.PE_eff) && stats.moving_apart;
   stats.energy_ratio = stats.KE_rel / stats.PE_eff;
+
+  // Sanity check: if KE calculation produced NaN, report it
+  if (std::isnan(stats.KE_rel)) {
+    std::cerr << "\n\n*** ERROR: NaN in momentum-based KE calculation ***\n";
+    std::cerr << "    Particle 1: " << p1.short_name << " momentum " << p1.momentum << "\n";
+    std::cerr << "    Particle 2: " << p2.short_name << " momentum " << p2.momentum << "\n";
+    std::cerr << "    Relative momentum: " << rel_momentum << "\n";
+    std::cerr << "    Reduced mass: " << reduced_mass << "\n";
+    std::cerr << "    This indicates severe numerical instability.\n\n" << std::flush;
+  }
 
   return stats;
 }
@@ -224,9 +234,9 @@ void writePhysicsDetailedLog(const std::string &text, SimulationContext &ctx) {
   if (!stream.is_open()) return;
   stream << text;
   stream.flush();
-  if (ctx.num_detailed_file_logs > 200 * 1000) {
+  if (ctx.num_detailed_file_logs > 400 * 1000) {
     std::cout << "\n" << text;
-    std::cout << "\n200K lines written to detailed log.  Requesting error screenshot and stopping.\n\n" << std::flush;
+    std::cout << "\n400K lines written to detailed log.  Requesting error screenshot and stopping.\n\n" << std::flush;
     ctx.should_save_error_screenshot = true;
     ctx.run_physics_calc_thread = false;
     return;
@@ -403,14 +413,15 @@ void logForces(const Particle &pa, bool show_vec_details) {
 
 void logPosAndRadius(const Particle &pa) {
   std::ostringstream pos_vel_stream;
-  pos_vel_stream << std::scientific << "  r " << std::setprecision(2) << magnitude(pa.pos) << "  Vel "
-                 << std::setprecision(2) << format_exp(magnitude(pa.vel))
+  pos_vel_stream << std::scientific
+                 // << "  r " << std::setprecision(2) << magnitude(pa.pos)  // Commented out to compress log lines
+                 << "  Vel " << std::setprecision(2) << format_exp(magnitude(pa.vel))
                  << (pa.precision_loss_since_last_log ? " ε" : "  ");
 
   appendLines(pos_vel_stream.str());
 }
 
-void logEnergy(Particle &pa, size_t idx, const SimulationContext &ctx, double &total_ke, double &total_pe,
+void logEnergy(Particle &pa, size_t idx, SimulationContext &ctx, double &total_ke, double &total_pe,
                double &total_energy, double &curr_highest_energy, size_t &curr_highest_energy_idx) {
   // Calculate angular momentum in units of ℏ (using relativistic momentum)
   float planck = calcAngularMomentumInPlanckUnits(pa.momentum, pa.pos);
@@ -418,7 +429,34 @@ void logEnergy(Particle &pa, size_t idx, const SimulationContext &ctx, double &t
   double pe = 0.0;
   // Relativistic kinetic energy: KE = √(p²c² + m²c⁴) - mc²
   double ke = calcRelativisticKineticEnergy(pa.momentum, pa.mass);
+
+  // Check for NaN in kinetic energy calculation
+  if (std::isnan(ke)) {
+    std::cerr << "\n\n*** ERROR: NaN detected in kinetic energy calculation for particle " << pa.short_name
+              << " (index " << idx << ") ***\n";
+    std::cerr << "    Position: " << pa.pos << "\n";
+    std::cerr << "    Velocity: " << pa.vel << "\n";
+    std::cerr << "    Momentum: " << pa.momentum << "\n";
+    std::cerr << "    Mass: " << pa.mass << "\n";
+    std::cerr << "    Stopping simulation.\n\n" << std::flush;
+
+    // Stop the physics thread (will take effect after logging completes)
+    ctx.run_physics_calc_thread = false;
+    ctx.should_save_error_screenshot = true;
+  }
+
   total_ke += ke;
+
+  // Check if total_ke became NaN after accumulation
+  if (std::isnan(total_ke) && !std::isnan(ke)) {
+    std::cerr << "\n\n*** ERROR: total_ke became NaN after adding particle " << pa.short_name
+              << " (index " << idx << ") ***\n";
+    std::cerr << "    KE for this particle: " << ke << "\n";
+    std::cerr << "    Stopping simulation.\n\n" << std::flush;
+
+    ctx.run_physics_calc_thread = false;
+    ctx.should_save_error_screenshot = true;
+  }
 
   double dist_from_center = magnitude(pa.pos);
   if (pa.type == ELECTRON && dist_from_center > R0_POTENTIAL_WELL) {
@@ -446,7 +484,7 @@ void logEnergy(Particle &pa, size_t idx, const SimulationContext &ctx, double &t
   pa.clamped = false;
 }
 
-void logParticleProximity(const Particle &pa, size_t idx, const SimulationContext &ctx, size_t prev_highest_energy_idx,
+void logParticleProximity(const Particle &pa, size_t idx, SimulationContext &ctx, size_t prev_highest_energy_idx,
                           int n_logs) {
   // Use pre-calculated nearest neighbor data from physics thread
   size_t nearest_idx = pa.nearest_neighbor_idx;
@@ -464,6 +502,16 @@ void logParticleProximity(const Particle &pa, size_t idx, const SimulationContex
             << ctx.particles[nearest_idx].type_str + std::to_string(nearest_idx);
   appendLines(near_info.str());
 
+  // Angle between position and velocity
+  std::ostringstream angle_value;
+  angle_value << " ∠" << std::setprecision(1) << std::setw(6) << dot(pa.pos, pa.vel);
+  appendLines(angle_value.str());
+
+  // Log count
+  std::ostringstream log_count;
+  log_count << " n" << std::setw(4) << n_logs;
+  appendLines(log_count.str());
+
   // If particles are closer than ESCAPE_VEL_LOG_THRESHOLD, log escape velocity statistics
   if (distance < ESCAPE_VEL_LOG_THRESHOLD) {
     const Particle &neighbor = ctx.particles[nearest_idx];
@@ -472,28 +520,25 @@ void logParticleProximity(const Particle &pa, size_t idx, const SimulationContex
     double force_mag = magnitude(pa.total_force);
     EscapeVelocityStats esc = calcEscapeVelocityStats(pa, neighbor, distance, force_mag);
 
+    // Check for NaN in escape velocity stats (indicates superluminal velocity)
+    if (std::isnan(esc.KE_rel)) {
+      ctx.run_physics_calc_thread = false;
+      ctx.should_save_error_screenshot = true;
+    }
+
     // Log escape statistics
     std::ostringstream esc_vel_info;
     esc_vel_info << "  KE " << std::scientific << std::setprecision(2) << esc.KE_rel << "  PE " << esc.PE_eff
-                 << "  v_relative " << esc.v_relative << " (" << std::fixed << std::setprecision(3)
+                 << "  v r " << esc.v_relative << " (" << std::fixed << std::setprecision(3)
                  << (esc.v_relative / C) << "c)"
-                 << "  ratio " << std::setprecision(3) << esc.energy_ratio << (esc.can_escape ? " ✓ESC " : " BOUND");
+                 << "  ratio " << std::setprecision(1) << esc.energy_ratio << (esc.can_escape ? " ✓ESC " : " BOUND");
     appendLines(esc_vel_info.str());
   }
-
-  // Angle between position and velocity
-  std::ostringstream angle_value;
-  angle_value << " ∠" << std::setprecision(1) << std::setw(8) << dot(pa.pos, pa.vel);
-  appendLines(angle_value.str());
-
-  // Log count
-  std::ostringstream log_count;
-  log_count << " n" << std::setw(4) << n_logs << "\n";
-  appendLines(log_count.str());
+  appendLines("\n");
 }
 
 // Log simulation summary
-void logSummary(const SimulationContext &ctx, int current_log_interval_ms, double total_ke, double total_pe,
+void logSummary(SimulationContext &ctx, int current_log_interval_ms, double total_ke, double total_pe,
                 double total_energy, int n_logs) {
   static int prev_detailed_logs = 0;
   static long prev_logged_step_count = 0;
@@ -503,6 +548,18 @@ void logSummary(const SimulationContext &ctx, int current_log_interval_ms, doubl
   long total_steps = ctx.n_time_steps.load();
   long delta_steps = total_steps - prev_logged_step_count;
   prev_logged_step_count = total_steps;
+
+  // Check for NaN in summary totals
+  if (std::isnan(total_ke) || std::isnan(total_pe) || std::isnan(total_energy)) {
+    std::cerr << "\n\n*** ERROR: NaN detected in energy totals ***\n";
+    std::cerr << "    total_ke: " << total_ke << "\n";
+    std::cerr << "    total_pe: " << total_pe << "\n";
+    std::cerr << "    total_energy: " << total_energy << "\n";
+    std::cerr << "    Stopping simulation.\n\n" << std::flush;
+
+    ctx.run_physics_calc_thread = false;
+    ctx.should_save_error_screenshot = true;
+  }
 
   std::ostringstream summary;
   summary.imbue(std::locale(""));  // Enable thousands separator for readability
@@ -532,7 +589,7 @@ void logSummary(const SimulationContext &ctx, int current_log_interval_ms, doubl
 // Invoked from RenderLoop.cpp every 10? seconds.
 void logParticleState(SimulationContext &ctx, int current_log_interval_ms) {
   static int n_logs = 0;  // Used as an identifier to match logs from different destinations.
-  n_logs += 1;            // 3 destinations: console, general particle log, particle specific log.
+  ctx.num_intermittent_logs += 1; // Destinations: console, general particle log, particle specific log, HUD display.
   double curr_highest_energy = 0.0;
   size_t curr_highest_energy_idx = 0;
   static size_t prev_highest_energy_idx = 0;
@@ -573,16 +630,16 @@ void logParticleState(SimulationContext &ctx, int current_log_interval_ms) {
     auto &pa = ctx.particles[i];
 
     logParticleHeader(pa, i);         // Log particle header (type, index, charge)
-    logDistanceTraveled(pa);          // Log distance traveled since last log and in previous step
+    // logDistanceTraveled(pa);          // Log distance traveled since last log and in previous step
     logForces(pa, show_vec_details);  // Log forces (total, angles, Coulomb, magnetic)
 
     logPosAndRadius(pa);  // Log kinematics (position, velocity)
 
-    // Log energy details (KE, PE, total E)
+    // Log energy details (KE, PE, total E) - continues even if NaN detected
     logEnergy(pa, i, ctx, total_ke, total_pe, total_energy, curr_highest_energy, curr_highest_energy_idx);
 
     // Log proximity and metadata (nearest neighbor, highlight, angle)
-    logParticleProximity(pa, i, ctx, prev_highest_energy_idx, n_logs);
+    logParticleProximity(pa, i, ctx, prev_highest_energy_idx, ctx.num_intermittent_logs);
 
     // Write logs
     std::string cons_line_str = cons_line_g.str();
@@ -793,7 +850,14 @@ void formatDetailedPairLog(std::ostringstream &text, SimulationContext *ctx, For
 
   // Add escape velocity statistics
   EscapeVelocityStats esc = calcEscapeVelocityStats(*fp[0].me, *fp[1].me, fp[0].dist, forces[0].total_f_len);
-  text << scientific << setprecision(2) << "  KE/PE " << fixed << setprecision(3) << esc.energy_ratio
+
+  // Check for NaN in escape velocity stats (indicates superluminal velocity)
+  if (std::isnan(esc.KE_rel)) {
+    ctx->run_physics_calc_thread = false;
+    ctx->should_save_error_screenshot = true;
+  }
+
+  text << scientific << setprecision(2) << "  KE/PE " << fixed << setprecision(1) << esc.energy_ratio
        << (esc.can_escape ? " ✓" : " ✗") << "   dt " << scientific << ctx->time_step_duration << "  " << setw(11)
        << ctx->n_time_steps << "\n";
 }

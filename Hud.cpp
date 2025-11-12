@@ -39,7 +39,7 @@ void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, Simul
     style->SetHoverTextActor(hover_text_actor);
   }
 
-  vtkNew<vtkTextActor> fps_actor, dt_actor, steps_actor, controls_actor, perf_actor;
+  vtkNew<vtkTextActor> fps_actor, dt_actor, steps_actor, controls_actor, perf_actor, intermittent_log_actor;
   controls_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
   controls_actor->SetPosition(10, 10);
   dt_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
@@ -50,18 +50,22 @@ void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, Simul
   fps_actor->SetPosition(10, 160);
   perf_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
   perf_actor->SetPosition(10, 180);
+  intermittent_log_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
+  intermittent_log_actor->SetPosition(10, 200);
 
   renderer->AddActor2D(fps_actor);
   renderer->AddActor2D(dt_actor);
   renderer->AddActor2D(steps_actor);
   renderer->AddActor2D(controls_actor);
   renderer->AddActor2D(perf_actor);
+  renderer->AddActor2D(intermittent_log_actor);
 
   ctx.fps_actor = fps_actor;
   ctx.dt_actor = dt_actor;
   ctx.steps_actor = steps_actor;
   ctx.controls_actor = controls_actor;
   ctx.perf_actor = perf_actor;
+  ctx.intermittent_log_actor = intermittent_log_actor;
 }
 
 void updateUI(SimulationContext *ctx) {
@@ -100,6 +104,10 @@ void updateUI(SimulationContext *ctx) {
 
   if (ctx->perf_actor) {
     ctx->perf_actor->SetInput(("Num detailed logs: " + std::to_string(num_detailed_file_logs)).c_str());
+  }
+
+  if (ctx->intermittent_log_actor) {
+    ctx->intermittent_log_actor->SetInput(("Intermittent logs: " + std::to_string(ctx->num_intermittent_logs)).c_str());
   }
 
   std::string dyn_log_status = ctx->dynamic_logging_enabled ? "ON" : "OFF";

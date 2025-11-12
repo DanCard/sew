@@ -125,6 +125,7 @@ struct SimulationContext {
   std::atomic<long> n_time_steps{0};            // Total number of time steps.  For logging and or debug.
   std::atomic<long> time_steps_this_frame{0};   // For logging and or debug.
   std::atomic<long> num_detailed_file_logs{0};  // Number of times we emitted detailed magnetic logging.
+  long num_intermittent_logs{0};                // Number of times intermittent (periodic) logging occurred.
   std::atomic<bool> dynamic_logging_enabled{true};
   // Used when we want extra logging if particles are close
   std::atomic<double> min_particle_dist_sq{0.0};
@@ -149,6 +150,7 @@ struct SimulationContext {
   vtkTextActor *steps_actor = nullptr;
   vtkTextActor *controls_actor = nullptr;
   vtkTextActor *perf_actor = nullptr;
+  vtkTextActor *intermittent_log_actor = nullptr;
   vtkTimerLog *timer_log = nullptr;
   IOManager *io_manager = nullptr;
 
