@@ -33,7 +33,7 @@ void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, Simul
   hover_text_actor->GetTextProperty()->BoldOn();
   hover_text_actor->GetTextProperty()->ShadowOn();
   hover_text_actor->SetVisibility(false);
-  renderer->AddActor2D(hover_text_actor);
+  renderer->AddViewProp(hover_text_actor);
 
   if (auto *style = KeyPressInteractorStyle::SafeDownCast(interactor->GetInteractorStyle())) {
     style->SetHoverTextActor(hover_text_actor);
@@ -53,12 +53,12 @@ void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, Simul
   intermittent_log_actor->GetTextProperty()->SetFontSize(INFO_FONT_SIZE);
   intermittent_log_actor->SetPosition(10, 200);
 
-  renderer->AddActor2D(fps_actor);
-  renderer->AddActor2D(dt_actor);
-  renderer->AddActor2D(steps_actor);
-  renderer->AddActor2D(controls_actor);
-  renderer->AddActor2D(perf_actor);
-  renderer->AddActor2D(intermittent_log_actor);
+  renderer->AddViewProp(fps_actor);
+  renderer->AddViewProp(dt_actor);
+  renderer->AddViewProp(steps_actor);
+  renderer->AddViewProp(controls_actor);
+  renderer->AddViewProp(perf_actor);
+  renderer->AddViewProp(intermittent_log_actor);
 
   ctx.fps_actor = fps_actor;
   ctx.dt_actor = dt_actor;

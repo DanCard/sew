@@ -357,19 +357,23 @@ void logParticleHeader(const Particle &pa, size_t idx) {
   appendLines(header.str());
 }
 
-void logDistanceTraveled(const Particle &pa) {
-  std::ostringstream dist_stream;
-  dist_stream << std::scientific << std::setprecision(1) << "  👣 " << format_exp(pa.dist_traveled_since_last_log)
-              << "  👣 " << format_exp(pa.dist_traveled_prev_step);
-
-  appendLines(dist_stream.str());
-}
+// Commented out - currently unused (previously called from logParticleState)
+// void logDistanceTraveled(const Particle &pa) {
+//   std::ostringstream dist_stream;
+//   dist_stream << std::scientific << std::setprecision(1) << "  👣 " << format_exp(pa.dist_traveled_since_last_log)
+//               << "  👣 " << format_exp(pa.dist_traveled_prev_step);
+//
+//   appendLines(dist_stream.str());
+// }
 
 void logForces(const Particle &pa, bool show_vec_details) {
-  auto append_force_entry = [&](const std::string &label, const Vec3 &vec) -> double {
+  auto append_force_entry = [&](const std::string &label, const Vec3 &vec, bool log_vec_to_file = true) -> double {
     double vec_len = magnitude(vec);
     std::string len_str = format_exp(vec_len);
-    file_line_g << " " << label << " " << len_str << " ⮕" << enable_compact_vec_format << vec;
+    file_line_g << " " << label << " " << len_str;
+    if (log_vec_to_file) {
+      file_line_g << " ⮕" << enable_compact_vec_format << vec;
+    }
     cons_line_g << " " << label << " " << len_str;
     if (show_vec_details) {
       cons_line_g << " ⮕" << enable_compact_vec_format << vec;
@@ -401,8 +405,8 @@ void logForces(const Particle &pa, bool show_vec_details) {
 
   // Log magnetic force details
   append_force_entry("dd", pa.dipole_dipole_force_log);
-  append_force_entry("dimo", pa.dipole_with_moving_charge_forces_log);
-  append_force_entry("move", pa.lorentz_force_log);
+  append_force_entry("dimo", pa.dipole_with_moving_charge_forces_log, false);  // Magnitude only
+  append_force_entry("move", pa.lorentz_force_log, false);  // Magnitude only
 
   // Log dimo and move to file only (not console)
   // std::string dimo_mag_str = format_exp(magnitude(pa.dipole_with_moving_charge_forces_log));
@@ -748,18 +752,22 @@ void calcForceChanges(ForcePairings fp[], ParticleForceResult forces[], Particle
   return;
 }
 
-bool shouldLogPairAnomalies(ForcePairings fp[2], Thresh thresh[2], ParticleForceChange changes[2]) {
+bool shouldLogPairAnomalies(ForcePairings fp[2], Thresh thresh[2], ParticleForceChange changes[2], SimulationContext *ctx) {
   static int continue_logging = 0;
   if (continue_logging > 0) {
     continue_logging -= 1;
     return true;
   }
-  constexpr double FEMTOMETER = 1e-15;
-  constexpr double CLOSE = 5 * FEMTOMETER;
+  /*
+  constexpr double VERY_CLOSE = 1 * FEMTOMETER;
   if (fp[0].dist < 2*FEMTOMETER)  // Lower the distance to decrease logging.
     return true;
+  */
 
-  // constexpr double VERY_CLOSE = 1 * FEMTOMETER;
+  if (ctx->proximity_slowdown_enabled) return true;
+
+  constexpr double FEMTOMETER = 1e-15;
+  constexpr double CLOSE = 5 * FEMTOMETER;
   constexpr double FORCE_CHANGE_THRESHOLD = 2.5;
   constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 0.5;
 
@@ -926,7 +934,7 @@ void maybeLogPairDetailsWhenClose(SimulationContext *ctx, ForcePairings fp[2], P
   }
 
   // Determine if we should log
-  bool should_log = shouldLogPairAnomalies(fp, thresh, changes);
+  bool should_log = shouldLogPairAnomalies(fp, thresh, changes, ctx);
 
   if (should_log) {
     did_we_log_this_step = true;
@@ -1409,136 +1417,192 @@ void calcEnergyForParticle(Particle &pa, SimulationContext &ctx, double dt) {
   applyEnergyClamping(pa, ctx);
 }
 
+/**
+ * Reset force accumulators and update particle properties for the next timestep
+ */
+void prepareParticlesForTimestep(SimulationContext *ctx, double sim_time) {
+  double current_phase = 0.0;
+
+  for (auto &pa : ctx->particles) {
+    pa.e_force = {0, 0, 0};
+    pa.dipole_with_moving_charge_forces = {0, 0, 0};
+    pa.e_force_from_elctrns = {0, 0, 0};
+    pa.e_force_from_protons = {0, 0, 0};
+    pa.B_field = {0, 0, 0};
+    pa.dipole_dipole_force = {0, 0, 0};
+    current_phase = 2.0 * PI * pa.frequency * sim_time + pa.phase_offset;
+    pa.charge = pa.base_charge * (1.0 + cos(current_phase));
+    pa.magnet_strength = pa.base_magnet * (1.0 + cos(current_phase + PI));
+    pa.prev_total_force = pa.total_force;
+    // Initialize nearest neighbor tracking for this timestep
+    pa.nearest_neighbor_dist_sq = std::numeric_limits<double>::max();
+  }
+}
+
+/**
+ * Calculate all pairwise forces between particles
+ * Returns the minimum distance squared and indices of closest pair
+ */
+double calculateAllPairwiseForces(SimulationContext *ctx, size_t &closest_idx1, size_t &closest_idx2) {
+  double min_dist_sq = std::numeric_limits<double>::max();
+  closest_idx1 = 0;
+  closest_idx2 = 0;
+  did_we_log_this_step = false;
+
+  for (size_t i = 0; i < ctx->particles.size(); ++i) {
+    for (size_t j = i + 1; j < ctx->particles.size(); ++j) {
+      auto &p1 = ctx->particles[i];
+      auto &p2 = ctx->particles[j];
+      double distance_len_sq = calcPairForces(p1, p2, ctx, i, j);
+      if (distance_len_sq < min_dist_sq) {
+        min_dist_sq = distance_len_sq;
+        closest_idx1 = i;
+        closest_idx2 = j;
+      }
+    }
+  }
+
+  return min_dist_sq;
+}
+
+/**
+ * Calculate adaptive timestep based on particle proximity and motion
+ * Slows down simulation when particles are very close to improve accuracy
+ */
+double calculateAdaptiveTimestep(SimulationContext *ctx, double min_dist_sq,
+                                  size_t closest_idx1, size_t closest_idx2) {
+  double baseline_dt = ctx->baseline_time_step.load();
+  double new_dt;
+  bool is_proximity_slowed = false;
+
+  if (ctx->proximity_slowdown_enabled.load()) {
+    constexpr double PROXIMITY_SLOWDOWN_FACTOR = 0.001;  // Slow down of DEFAULT_TIME_STEP when very close
+    constexpr double VERY_CLOSE_THRESHOLD = 5e-15;       // Always slow down
+    constexpr double CLOSE_THRESHOLD = 2e-14;            // Slow down if moving apart
+    constexpr double VERY_CLOSE_THRESHOLD_SQ = VERY_CLOSE_THRESHOLD * VERY_CLOSE_THRESHOLD;
+    constexpr double CLOSE_THRESHOLD_SQ = CLOSE_THRESHOLD * CLOSE_THRESHOLD;
+    double slow_dt = DEFAULT_TIME_STEP * PROXIMITY_SLOWDOWN_FACTOR;
+
+    // Skip proximity slowdown if user's baseline is already slower than our target
+    if (baseline_dt <= slow_dt) {
+      // User has manually set a very slow timestep - respect it
+      new_dt = baseline_dt;
+      is_proximity_slowed = false;
+    } else {
+      // Check if closest particles are moving apart
+      Vec3 rel_pos = ctx->particles[closest_idx2].pos - ctx->particles[closest_idx1].pos;
+      Vec3 rel_vel = ctx->particles[closest_idx2].vel - ctx->particles[closest_idx1].vel;
+      bool moving_apart = dot(rel_vel, rel_pos) > 0.0;
+
+      // Determine if we should slow down based on distance and direction
+      bool should_slow_down = false;
+      if (min_dist_sq < VERY_CLOSE_THRESHOLD_SQ) {
+        // Very close (< 5 fm) - always slow down regardless of direction
+        should_slow_down = true;
+      } else if (min_dist_sq < CLOSE_THRESHOLD_SQ && moving_apart) {
+        // Close (< 20 fm) AND moving apart - slow down
+        should_slow_down = true;
+      }
+
+      if (should_slow_down) {
+        new_dt = slow_dt;
+        is_proximity_slowed = true;
+      } else {
+        // Normal speed - either far apart, or close but approaching
+        new_dt = baseline_dt;
+        is_proximity_slowed = false;
+      }
+    }
+  } else {
+    // Proximity slowdown disabled - always use baseline timestep
+    new_dt = baseline_dt;
+    is_proximity_slowed = false;
+  }
+
+  ctx->is_proximity_slowed.store(is_proximity_slowed);
+
+  // Log proximity slowdown/speedup transitions (throttled to max once per 5 seconds)
+  static bool prev_proximity_slowed = false;
+  static auto last_proximity_log_time = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+  auto now = std::chrono::steady_clock::now();
+
+  if (is_proximity_slowed && !prev_proximity_slowed) {
+    // Transition to slowed state
+    if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5) {
+      constexpr double VERY_CLOSE_THRESHOLD_SQ = 5e-16 * 5e-16;
+      double min_dist = std::sqrt(min_dist_sq);
+      Vec3 rel_pos = ctx->particles[closest_idx2].pos - ctx->particles[closest_idx1].pos;
+      Vec3 rel_vel = ctx->particles[closest_idx2].vel - ctx->particles[closest_idx1].vel;
+      bool moving_apart = dot(rel_vel, rel_pos) > 0.0;
+      bool very_close = min_dist_sq < VERY_CLOSE_THRESHOLD_SQ;
+
+      std::cout << "⚠ PROXIMITY SLOWDOWN: " << ctx->particles[closest_idx1].short_name << "↔"
+                << ctx->particles[closest_idx2].short_name << " particles "
+                << (very_close ? "< 0.5 fm" : "< 5 fm and moving apart")
+                << " at " << std::scientific << std::setprecision(2) << min_dist << " m ("
+                << std::fixed << std::setprecision(2) << (min_dist * 1e15) << " fm)"
+                << (moving_apart ? " ➡" : " ⬅")
+                << " → dt reduced to " << std::scientific << new_dt << " s\n"
+                << std::flush;
+      last_proximity_log_time = now;
+    }
+  } else if (!is_proximity_slowed && prev_proximity_slowed) {
+    // Transition to normal speed
+    if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5) {
+      double min_dist = std::sqrt(min_dist_sq);
+      Vec3 rel_pos = ctx->particles[closest_idx2].pos - ctx->particles[closest_idx1].pos;
+      Vec3 rel_vel = ctx->particles[closest_idx2].vel - ctx->particles[closest_idx1].vel;
+      bool moving_apart = dot(rel_vel, rel_pos) > 0.0;
+
+      std::cout << "✓ PROXIMITY SPEEDUP: " << ctx->particles[closest_idx1].short_name << "↔"
+                << ctx->particles[closest_idx2].short_name << " particles now "
+                << (moving_apart ? "> 5 fm" : "approaching")
+                << " at " << std::scientific << std::setprecision(2) << min_dist << " m ("
+                << std::fixed << std::setprecision(2) << (min_dist * 1e15) << " fm)"
+                << (moving_apart ? " ➡" : " ⬅")
+                << " → dt restored to " << std::scientific << new_dt << " s\n"
+                << std::flush;
+      last_proximity_log_time = now;
+    }
+  }
+  prev_proximity_slowed = is_proximity_slowed;
+
+  return new_dt;
+}
+
 }  // namespace
 
 void physics_calc_thread(SimulationContext *ctx) {
   ctx->simulation_time = 0.0;
   while (ctx->run_physics_calc_thread) {
-    double current_phase = 0.0;
-    double dt = ctx->time_step_duration.load();
     double sim_time = ctx->simulation_time;
 
-    for (auto &pa : ctx->particles) {
-      pa.e_force = {0, 0, 0};
-      pa.dipole_with_moving_charge_forces = {0, 0, 0};
-      pa.e_force_from_elctrns = {0, 0, 0};
-      pa.e_force_from_protons = {0, 0, 0};
-      pa.B_field = {0, 0, 0};
-      pa.dipole_dipole_force = {0, 0, 0};
-      current_phase = 2.0 * PI * pa.frequency * sim_time + pa.phase_offset;
-      pa.charge = pa.base_charge * (1.0 + cos(current_phase));
-      pa.magnet_strength = pa.base_magnet * (1.0 + cos(current_phase + PI));
-      pa.prev_total_force = pa.total_force;
-      // Initialize nearest neighbor tracking for this timestep
-      pa.nearest_neighbor_dist_sq = std::numeric_limits<double>::max();
-    }
+    // Reset forces and update particle properties
+    prepareParticlesForTimestep(ctx, sim_time);
 
-    double min_dist_sq_this_step = std::numeric_limits<double>::max();
+    // Calculate all pairwise forces and find closest pair
     size_t closest_idx1 = 0;
     size_t closest_idx2 = 0;
-    did_we_log_this_step = false;
+    double min_dist_sq = calculateAllPairwiseForces(ctx, closest_idx1, closest_idx2);
 
-    for (size_t i = 0; i < ctx->particles.size(); ++i) {
-      for (size_t j = i + 1; j < ctx->particles.size(); ++j) {
-        auto &p2 = ctx->particles[j];
-        auto &p1 = ctx->particles[i];
-        double distance_len_sq = calcPairForces(p1, p2, ctx, i, j);
-        if (distance_len_sq < min_dist_sq_this_step) {
-          min_dist_sq_this_step = distance_len_sq;
-          closest_idx1 = i;
-          closest_idx2 = j;
-        }
-      }
-    }
-
-    // Used when we want extra logging if particles are close
-    ctx->min_particle_dist_sq = min_dist_sq_this_step;
+    // Store proximity data for logging system
+    ctx->min_particle_dist_sq = min_dist_sq;
     ctx->closest_particle_idx1 = closest_idx1;
     ctx->closest_particle_idx2 = closest_idx2;
 
-    // Dynamically adjust timestep based on particle proximity
-    // Slow down when particles are very close for better accuracy
-    double baseline_dt = ctx->baseline_time_step.load();
-    double new_dt;
-    bool is_proximity_slowed = false;
-
-    if (ctx->proximity_slowdown_enabled.load()) {
-      constexpr double PROXIMITY_SLOWDOWN_FACTOR = 0.001;  // Slow down of DEFAULT_TIME_STEP when very close
-      double slow_dt = DEFAULT_TIME_STEP * PROXIMITY_SLOWDOWN_FACTOR;
-
-      // Skip proximity slowdown if user's baseline is already slower than our target
-      if (baseline_dt <= slow_dt) {
-        // User has manually set a very slow timestep - respect it
-        new_dt = baseline_dt;
-        is_proximity_slowed = false;
-      } else if (min_dist_sq_this_step <= EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ) {
-        // Very close - use slow timestep (1% of DEFAULT_TIME_STEP)
-        new_dt = slow_dt;
-        is_proximity_slowed = true;
-      } else if (min_dist_sq_this_step >= NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ) {
-        // Far apart - revert to user's baseline timestep
-        new_dt = baseline_dt;
-      } else {
-        // Interpolate logarithmically between slow and baseline timestep
-        double log_min_dist = std::log(EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
-        double log_max_dist = std::log(NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ);
-        double clamped_dist_sq = std::max(min_dist_sq_this_step, EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ);
-        double log_curr_dist = std::log(clamped_dist_sq);
-        double alpha = (log_curr_dist - log_min_dist) / (log_max_dist - log_min_dist);
-        double log_slow_dt = std::log(slow_dt);
-        double log_baseline_dt = std::log(baseline_dt);
-        double log_new_dt = log_slow_dt + alpha * (log_baseline_dt - log_slow_dt);
-        new_dt = std::exp(log_new_dt);
-        is_proximity_slowed = true;  // Also considered slowed during interpolation
-      }
-    } else {
-      // Proximity slowdown disabled - always use baseline timestep
-      new_dt = baseline_dt;
-      is_proximity_slowed = false;
-    }
+    // Adjust timestep based on particle proximity
+    double new_dt = calculateAdaptiveTimestep(ctx, min_dist_sq, closest_idx1, closest_idx2);
     ctx->time_step_duration.store(new_dt);
-    ctx->is_proximity_slowed.store(is_proximity_slowed);
 
-    // Log proximity slowdown/speedup transitions (throttled to max once per 5 seconds)
-    static bool prev_proximity_slowed = false;
-    static auto last_proximity_log_time = std::chrono::steady_clock::now() - std::chrono::seconds(10);
-    auto now = std::chrono::steady_clock::now();
-
-    if (is_proximity_slowed && !prev_proximity_slowed) {
-      // Transition to slowed state
-      if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5) {
-        double min_dist = std::sqrt(min_dist_sq_this_step);
-        std::cout << "⚠ PROXIMITY SLOWDOWN: " << ctx->particles[closest_idx1].short_name << "↔"
-                  << ctx->particles[closest_idx2].short_name << " particles within " << std::scientific
-                  << std::setprecision(2) << min_dist << " m (" << std::fixed << std::setprecision(1)
-                  << (min_dist * 1e15) << " fm)"
-                  << " → dt reduced to " << std::scientific << new_dt << " s\n"
-                  << std::flush;
-        last_proximity_log_time = now;
-      }
-    } else if (!is_proximity_slowed && prev_proximity_slowed) {
-      // Transition to normal speed
-      if (std::chrono::duration_cast<std::chrono::seconds>(now - last_proximity_log_time).count() >= 5) {
-        double min_dist = std::sqrt(min_dist_sq_this_step);
-        std::cout << "✓ PROXIMITY SPEEDUP: " << ctx->particles[closest_idx1].short_name << "↔"
-                  << ctx->particles[closest_idx2].short_name << " particles separated to " << std::scientific
-                  << std::setprecision(2) << min_dist << " m (" << std::fixed << std::setprecision(1)
-                  << (min_dist * 1e15) << " fm)"
-                  << " → dt restored to " << std::scientific << new_dt << " s\n"
-                  << std::flush;
-        last_proximity_log_time = now;
-      }
-    }
-    prev_proximity_slowed = is_proximity_slowed;
-
+    // Update particle positions and velocities
     for (size_t particle_idx = 0; particle_idx < ctx->particles.size(); ++particle_idx) {
       auto &pa = ctx->particles[particle_idx];
-      calcEnergyForParticle(pa, *ctx, dt);
+      calcEnergyForParticle(pa, *ctx, new_dt);
     }
 
     enforceEscapeRadius(*ctx);
 
-    sim_time += dt;
+    sim_time += new_dt;
     ctx->simulation_time = sim_time;
     ctx->time_steps_this_frame++;
     ctx->n_time_steps++;
