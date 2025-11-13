@@ -401,12 +401,12 @@ void logForces(const Particle &pa, bool show_vec_details) {
   }
 
   // Log Coulomb force details
-  append_force_entry("E", pa.electric_force_log);
+  append_force_entry("⚡", pa.electric_force_log);
 
   // Log magnetic force details
-  append_force_entry("dd", pa.dipole_dipole_force_log);
+  append_force_entry("🧲", pa.dipole_dipole_force_log);
   append_force_entry("dimo", pa.dipole_with_moving_charge_forces_log, false);  // Magnitude only
-  append_force_entry("move", pa.lorentz_force_log, false);  // Magnitude only
+  append_force_entry("🏃", pa.lorentz_force_log, false);  // Magnitude only
 
   // Log dimo and move to file only (not console)
   // std::string dimo_mag_str = format_exp(magnitude(pa.dipole_with_moving_charge_forces_log));
@@ -841,7 +841,7 @@ void formatDetailedPairLog(std::ostringstream &text, SimulationContext *ctx, For
   text << fp[1].me->short_name << "↔" << fp[0].me->short_name << scientific << setprecision(3)
        << enable_plain_vec_format << " near " << fp[1].dist;
   for (int i = 1; i >= 0; i--) {
-    text << " ⚡" << setw(7) << fixed << setprecision(3) << t[i].q_perc << "  v " << setw(6) << (thresh[i].v_len / C)
+    text << " ∿" << setw(7) << fixed << setprecision(3) << t[i].q_perc << "  v " << setw(6) << (thresh[i].v_len / C)
          << scientific << " 👣 " << setw(8) << t[i].dist_trav << setprecision(0) << "  ℏ " << fixed << setw(6)
          << thresh[i].planck_energy;
   }
@@ -852,7 +852,7 @@ void formatDetailedPairLog(std::ostringstream &text, SimulationContext *ctx, For
   }
   // << "  " << pfi.p2.short_name << " 💪 " << forces[1].total_f_len << scientific << "  Δ ∠ " << fixed << setw(5) <<
   // f_changes[1].angle_change_deg << " °  ∠ " << fixed << showpos << p2_force_pos_dot << noshowpos << scientific
-  text << scientific << "  Dd " << magnitude(fp[1].dip_dip_f_vec) << "  E " << magnitude(fp[1].e_force_vec) << "  Dmc "
+  text << scientific << "  🧲 " << magnitude(fp[1].dip_dip_f_vec) << "  ⚡ " << magnitude(fp[1].e_force_vec) << "  Dmc "
        << magnitude(fp[1].dipole_moving_charge_force) << " " << magnitude(fp[0].dipole_moving_charge_force) << "  Lor "
        << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f);
 
@@ -885,15 +885,15 @@ inline std::string formatParticleInfo(SimulationContext *ctx, ForcePairings fp, 
   std::ostringstream text;
   text.imbue(std::locale(""));  // Causes commas in the number of time steps.
   text << fp.me->short_name << "↔" << fp.ot->short_name << scientific << setprecision(3) << enable_plain_vec_format
-       << " near " << fp.dist << " ⚡" << setw(7) << fixed << ((fp.me->charge / E_CHARGE) * 100.0f) << "  v " << setw(6)
+       << " near " << fp.dist << " ∿" << setw(7) << fixed << ((fp.me->charge / E_CHARGE) * 100.0f) << "  v " << setw(6)
        << setprecision(1) << (thresh.v_len / C) << scientific << " ⮕" << fp.me->vel << " 👣 " << setw(8)
        << setprecision(2) << fp.me->dist_traveled_prev_step << "  ℏ " << fixed << setw(6) << setprecision(0)
        << thresh.planck_energy << scientific << setprecision(3) << enable_plain_vec_format << "  r "
        << magnitude(fp.me->pos) << " ⮕" << fp.me->pos << setprecision(3) << "  💪 " << force.total_f_len << " ⮕ "
        << force.total_f_vec << "  Δ% " << fixed << setw(5) << change.force_change << "  Δ ∠ " << fixed << setw(5)
        << change.angle_change_deg << " °"
-       << "  ∠ " << fixed << showpos << force_pos_dot << noshowpos << scientific << setprecision(3) << "  Dd "
-       << magnitude(fp.dip_dip_f_vec) << scientific << setprecision(2) << "  E " << magnitude(fp.e_force_vec)
+       << "  ∠ " << fixed << showpos << force_pos_dot << noshowpos << scientific << setprecision(3) << "  🧲 "
+       << magnitude(fp.dip_dip_f_vec) << scientific << setprecision(2) << "  ⚡ " << magnitude(fp.e_force_vec)
        << "  Dmc " << magnitude(fp.dipole_moving_charge_force) << " ⮕" << fp.dipole_moving_charge_force << "  Lor "
        << magnitude(force.lorentz_f) << setprecision(1) << "  μ⮕" << (fp.me->magnet_dir * fp.me->magnet_strength)
        << "  v_ot⮕" << fp.ot->vel << "  r̂⮕" << r_me_to_ot << "  dt " << ctx->time_step_duration << "  " << std::setw(11)
