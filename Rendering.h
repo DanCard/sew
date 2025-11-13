@@ -18,13 +18,13 @@ class vtkInformationIntegerKey;
 // Rendering.h now focuses on scene and updates. Actor creation moved to ActorFactory.*
 
 // Render-time updates
-void updateParticleActors(SimulationContext* ctx);
+void updateParticleActors(SimContext* ctx);
 
 // Scene setup
-void SetupScene(vtkRenderer* renderer, const SimulationContext& ctx);
-void SetupCamera(vtkRenderer* renderer, SimulationContext& ctx);
-void RestoreInitialCameraPose(vtkRenderer* renderer, const SimulationContext& ctx);
+void SetupScene(vtkRenderer* renderer, const SimContext& ctx);
+void SetupCamera(vtkRenderer* renderer, SimContext& ctx);
+void RestoreInitialCameraPose(vtkRenderer* renderer, const SimContext& ctx);
 
 // Camera orbit animation
-void StartCameraOrbit(SimulationContext& ctx);
-void UpdateCameraOrbit(vtkRenderer* renderer, SimulationContext& ctx);
+void StartCameraOrbit(SimContext& ctx);
+void UpdateCameraOrbit(vtkRenderer* renderer, SimContext& ctx);

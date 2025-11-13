@@ -5,5 +5,5 @@ class vtkRenderWindowInteractor;
 
 #include "Types.h"
 
-void SetupUI(vtkRenderer* renderer, vtkRenderWindowInteractor* interactor, SimulationContext& ctx);
-void updateUI(SimulationContext* ctx);
+void SetupUI(vtkRenderer* renderer, vtkRenderWindowInteractor* interactor, SimContext& ctx);
+void updateUI(SimContext* ctx);

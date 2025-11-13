@@ -34,7 +34,7 @@
 #include "Types.h"
 
 // Global context instance definition
-SimulationContext g_ctx;
+SimContext g_ctx;
 
 int parseArguments(int argc, char *argv[]) {
   int num_electrons = 1;

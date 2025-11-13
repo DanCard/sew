@@ -26,7 +26,7 @@
 // Global PBO capture instance (created on first use)
 static std::unique_ptr<PBOScreenshotCapture> g_pbo_capture;
 
-void handlePeriodicScreenshot(SimulationContext *ctx) {
+void handlePeriodicScreenshot(SimContext *ctx) {
   if (!ctx->render_window || !ctx->io_manager) {
     return;
   }
@@ -87,7 +87,7 @@ void handlePeriodicScreenshot(SimulationContext *ctx) {
   }
 }
 
-void handleErrorScreenshot(SimulationContext *ctx) {
+void handleErrorScreenshot(SimContext *ctx) {
   if (ctx->should_save_error_screenshot.load()) {
     if (ctx->render_window) {
       std::cout << "\nPhysics thread requested error screenshot. Saving now..." << std::endl;
@@ -99,7 +99,7 @@ void handleErrorScreenshot(SimulationContext *ctx) {
   }
 }
 
-void handlePeriodicLogging(SimulationContext *ctx) {
+void handlePeriodicLogging(SimContext *ctx) {
   // Normally set to now, but since we want it to log on first loop subtract a 100 seconds.
   static auto last_periodic_log_time = std::chrono::steady_clock::now() - std::chrono::seconds(100);
 
@@ -148,7 +148,7 @@ void handlePeriodicLogging(SimulationContext *ctx) {
 }
 
 void vtkTimerCallback(vtkObject *, unsigned long, void *client_data, void *) {
-  auto *ctx = static_cast<SimulationContext *>(client_data);
+  auto *ctx = static_cast<SimContext *>(client_data);
 
   // Check for error screenshot request first (high priority)
   handleErrorScreenshot(ctx);

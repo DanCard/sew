@@ -105,7 +105,7 @@ static std::vector<Vec3> generateProtonPositions(int count, double target_radius
   return positions;
 }
 
-static void createParticles(SimulationContext &ctx, size_t count, ParticleType type, std::mt19937 &gen, size_t index) {
+static void createParticles(SimContext &ctx, size_t count, ParticleType type, std::mt19937 &gen, size_t index) {
   constexpr double PARTICLE_BASE_RADIUS = 1e-13;
   constexpr double PROTON_NUCLEAR_RADIUS_R0 = 1.2e-15;  // R ≈ R0 * A^(1/3) for nuclei
   std::uniform_real_distribution<> phase_dist(0.0, 2.0 * PI);
@@ -138,7 +138,7 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
     Particle &p = ctx.particles.back();
     p.index = i + index;
     p.type = type;
-    p.type_str = (type == ELECTRON) ? "E" : "p";
+    p.type_str = (type == ELECTRON) ? "🔴" : "🔵";
     p.short_name = p.type_str + std::to_string(p.index);
     p.mass = (type == ELECTRON) ? M_ELECTRON : M_PROTON;
     p.base_charge = (type == ELECTRON) ? -E_CHARGE : E_CHARGE;
@@ -249,7 +249,7 @@ static void createParticles(SimulationContext &ctx, size_t count, ParticleType t
   std::cout << "\n";
 }
 
-void initializeParticles(SimulationContext &ctx, int num_electrons) {
+void initializeParticles(SimContext &ctx, int num_electrons) {
   std::random_device rd;
   std::mt19937 gen(rd());
   createParticles(ctx, num_electrons, PROTON, gen, 0);

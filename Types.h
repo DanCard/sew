@@ -116,7 +116,7 @@ struct Particle {
   Vec3 prev_total_force{0, 0, 0};
 };
 
-struct SimulationContext {
+struct SimContext {
   std::vector<Particle> particles;
   std::atomic<bool> run_physics_calc_thread{true};
   std::atomic<double> time_step_duration{DEFAULT_TIME_STEP};
@@ -140,6 +140,7 @@ struct SimulationContext {
   std::atomic<int> current_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
   std::atomic<bool> show_source_force_arrows{false};
   std::atomic<bool> should_save_error_screenshot{false};  // Set by physics thread when hitting error condition
+  std::atomic<bool> request_interval_log{false};  // Set by physics thread to trigger immediate interval log
   double sum_of_proton_charges;                           // Equals: num_electrons * E_CHARGE;
 
   // VTK UI state
@@ -179,4 +180,4 @@ struct SimulationContext {
 };
 
 // Global context (defined in main.cpp)
-extern SimulationContext g_ctx;
+extern SimContext g_ctx;

@@ -225,7 +225,7 @@ void updateForceArrowActor(const Vec3 &force, vtkActor *actor, vtkTransform *tra
 }
 }  // namespace
 
-void updateParticleActors(SimulationContext *ctx) {
+void updateParticleActors(SimContext *ctx) {
 #if ENABLE_RENDER_PROFILING
   using Clock = std::chrono::steady_clock;
   const auto frame_start = Clock::now();
@@ -425,7 +425,7 @@ void updateParticleActors(SimulationContext *ctx) {
 #endif
 }
 
-void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx) {
+void SetupScene(vtkRenderer *renderer, const SimContext &ctx) {
   for (const auto &p : ctx.particles) {
     renderer->AddActor(p.actor);
     renderer->AddActor(p.electron_force_actor);
@@ -500,7 +500,7 @@ void SetupScene(vtkRenderer *renderer, const SimulationContext &ctx) {
  *   operate in whatever coordinates the actors use; no additional conversion
  *   is required here.
  */
-void SetupCamera(vtkRenderer *renderer, SimulationContext &ctx) {
+void SetupCamera(vtkRenderer *renderer, SimContext &ctx) {
   // Fit the camera to all visible actors so the scene is fully in view.
   renderer->ResetCamera();
 
@@ -528,7 +528,7 @@ void SetupCamera(vtkRenderer *renderer, SimulationContext &ctx) {
   }
 }
 
-void RestoreInitialCameraPose(vtkRenderer *renderer, const SimulationContext &ctx) {
+void RestoreInitialCameraPose(vtkRenderer *renderer, const SimContext &ctx) {
   if (!renderer || !ctx.has_initial_camera_pose) {
     return;
   }
@@ -545,7 +545,7 @@ void RestoreInitialCameraPose(vtkRenderer *renderer, const SimulationContext &ct
   renderer->ResetCameraClippingRange();
 }
 
-void StartCameraOrbit(SimulationContext &ctx) {
+void StartCameraOrbit(SimContext &ctx) {
   if (!ctx.renderer) {
     return;
   }
@@ -569,7 +569,7 @@ void StartCameraOrbit(SimulationContext &ctx) {
   ctx.orbit_start_time = std::chrono::steady_clock::now();
 }
 
-void UpdateCameraOrbit(vtkRenderer *renderer, SimulationContext &ctx) {
+void UpdateCameraOrbit(vtkRenderer *renderer, SimContext &ctx) {
   if (!ctx.camera_orbit_active) {
     return;
   }

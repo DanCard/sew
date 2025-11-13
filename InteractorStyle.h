@@ -10,7 +10,7 @@ class KeyPressInteractorStyle : public vtkInteractorStyleTrackballCamera {
  public:
   static KeyPressInteractorStyle* New();
   vtkTypeMacro(KeyPressInteractorStyle, vtkInteractorStyleTrackballCamera);
-  void SetContext(SimulationContext* ctx);
+  void SetContext(SimContext* ctx);
   void SetHoverTextActor(vtkTextActor* actor);
   void OnMouseMove() override;
   void OnKeyPress() override;
@@ -20,5 +20,5 @@ class KeyPressInteractorStyle : public vtkInteractorStyleTrackballCamera {
 
  protected:
   vtkTextActor* HoverTextActor = nullptr;
-  SimulationContext* context = nullptr;
+  SimContext* context = nullptr;
 };

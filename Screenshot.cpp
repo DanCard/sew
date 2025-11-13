@@ -23,14 +23,14 @@
 #endif
 
 // Helper to generate the new filename format
-std::string generateScreenshotFilename(SimulationContext &ctx) {
+std::string generateScreenshotFilename(SimContext &ctx) {
   int count = ctx.screenshot_counter++;
   std::ostringstream filename;
   filename << ctx.screenshot_session_dir << "/" << std::setfill('0') << std::setw(4) << count << ".png";
   return filename.str();
 }
 
-void saveScreenshot(vtkRenderWindow *renWin, SimulationContext &ctx) {
+void saveScreenshot(vtkRenderWindow *renWin, SimContext &ctx) {
   if (!renWin) {
     std::cerr << "Error: Cannot save screenshot - render window is null" << std::endl;
     return;
@@ -59,7 +59,7 @@ void saveScreenshot(vtkRenderWindow *renWin, SimulationContext &ctx) {
   }
 }
 
-void saveScreenshotFromImageData(vtkImageData *imageData, SimulationContext &ctx) {
+void saveScreenshotFromImageData(vtkImageData *imageData, SimContext &ctx) {
   if (!imageData) {
     std::cerr << "Error: Cannot save screenshot - image data is null" << std::endl;
     return;

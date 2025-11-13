@@ -2,4 +2,4 @@
 
 #include "Types.h"
 
-void initializeParticles(SimulationContext& ctx, int num_electrons);
+void initializeParticles(SimContext& ctx, int num_electrons);

@@ -23,7 +23,7 @@
 
 #include "InteractorStyle.h"
 
-void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, SimulationContext &ctx) {
+void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, SimContext &ctx) {
   constexpr int INFO_FONT_SIZE = 18;
   constexpr int HOVER_FONT_SIZE = 48;
 
@@ -68,7 +68,7 @@ void SetupUI(vtkRenderer *renderer, vtkRenderWindowInteractor *interactor, Simul
   ctx.intermittent_log_actor = intermittent_log_actor;
 }
 
-void updateUI(SimulationContext *ctx) {
+void updateUI(SimContext *ctx) {
   auto now = std::chrono::steady_clock::now();
   double elapsed = std::chrono::duration_cast<std::chrono::duration<double>>(now - ctx->last_fps_update_time).count();
   ctx->frame_count++;

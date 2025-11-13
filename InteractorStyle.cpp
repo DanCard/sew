@@ -14,7 +14,7 @@
 
 vtkStandardNewMacro(KeyPressInteractorStyle);
 
-void KeyPressInteractorStyle::SetContext(SimulationContext *ctx) { this->context = ctx; }
+void KeyPressInteractorStyle::SetContext(SimContext *ctx) { this->context = ctx; }
 void KeyPressInteractorStyle::SetHoverTextActor(vtkTextActor *actor) { this->HoverTextActor = actor; }
 
 namespace {

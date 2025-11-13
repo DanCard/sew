@@ -6,7 +6,7 @@
 
 #include "ActorFactory.h"
 
-void updateParticleTails(SimulationContext *ctx, Particle &p, const Vec3 &scaled_pos, int particle_idx,
+void updateParticleTails(SimContext *ctx, Particle &p, const Vec3 &scaled_pos, int particle_idx,
                          double distance_scale) {
   constexpr int MAX_TAIL_LENGTH = 128;
   bool should_update_tail = false;
