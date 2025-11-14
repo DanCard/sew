@@ -23,12 +23,12 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const Vec3& color_rgb, double r
                                                  const Vec3& split_dir = {0.0, 1.0, 0.0},
                                                  RenderConfig::Geometry geometry = RenderConfig::Geometry::Sphere);
 
-struct ForceArrowComponents {
+struct ForceLineComponents {
   vtkSmartPointer<vtkActor> actor;
   vtkSmartPointer<vtkTransform> transform;
 };
 
-ForceArrowComponents createForceArrowActor(const Vec3& color_rgb);
+ForceLineComponents createForceLineActor(const Vec3& color_rgb);
 
 struct FieldLineComponents {
   vtkSmartPointer<vtkActor> actor;

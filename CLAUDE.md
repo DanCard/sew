@@ -52,7 +52,7 @@ Forces are computed per-particle in Physics.cpp and stored in separate `Vec3` fi
 - Lorentz force: q(v × B) computed separately in calcEnergyForParticle and added to total_force
 - `total_force`: Sum of all forces (e_force + dipole_forces + Lorentz)
 
-Each particle also stores visualization-specific force components (`e_force_from_elctrns`, `e_force_from_protons`) that don't affect physics but enable colored force arrow rendering.
+Each particle also stores visualization-specific force components (`e_force_from_elctrns`, `e_force_from_protons`) that don't affect physics but enable colored force line rendering.
 
 ### Magnetic Field Calculations
 The simulation implements two magnetic interaction types:
@@ -65,12 +65,12 @@ Magnetic dipole direction can be computed either in the physics thread or render
 Physics.cpp implements energy clamping (search for `CLAMP_TOTAL_ENERGY`) to prevent particles from escaping to infinity. When a particle's total energy exceeds the threshold, velocities are scaled down to maintain bounded motion.
 
 ### Visualization Components
-- **ActorFactory.cpp**: Creates VTK actors for particles and force arrows
+- **ActorFactory.cpp**: Creates VTK actors for particles and force lines
 - **Rendering.cpp**: `updateParticleActors()` updates all visual elements each frame
 - **Tail.cpp**: Manages particle trail visualization
 - **Hud.cpp**: Displays FPS, timestep, and control information
 
-Force arrow colors (see README.md:133-139):
+Force line colors (see README.md:133-139):
 - Red: Electric force from electrons
 - Blue: Electric force from protons
 - Lime green: Total electric force
@@ -85,7 +85,7 @@ Key bindings for runtime interaction:
 - `z`: Zero velocity of furthest particle
 - `m`: Flip magnetic dipole of particle under cursor
 - `Ctrl+r`: Redirect hovered particle to origin
-- `f`: Toggle source force arrows
+- `f`: Toggle source force lines
 - `l`: Toggle dynamic logging
 - `[`, `]`: Adjust log interval
 - `Home`: Reset camera
@@ -120,7 +120,7 @@ When modifying physics calculations:
 When debugging force calculations:
 - Enable detailed logging with keyboard shortcuts (Ctrl+Shift+f/c/e)
 - Check `logs/` directory for detailed physics output
-- Use force arrows visualization (press `f`) to see force components visually
+- Use force line visualization (press `f`) to see force components visually
 - The magnetic force fluctuation detection system will log warnings if forces change unexpectedly
 
 ## File Organization

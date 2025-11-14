@@ -34,6 +34,27 @@ void handlePeriodicScreenshot(SimContext *ctx) {
   auto now = std::chrono::steady_clock::now();
   auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - ctx->last_screenshot_time).count();
   int screenshot_interval = ctx->screenshot_interval_ms.load();
+  int effective_interval = screenshot_interval;
+
+  // Throttle screenshots during the initial scene settle period so fewer captures occur in the first few seconds.
+  constexpr double SCREENSHOT_WARMUP_SECONDS = 8.0;
+  constexpr double SCREENSHOT_WARMUP_MAX_SCALE = 3.0;  // At t=0 capture every 3× the interval, tapering to 1× by 8s.
+  if (ctx->start_time != std::chrono::steady_clock::time_point{}) {
+    double seconds_since_start = std::chrono::duration<double>(now - ctx->start_time).count();
+    if (seconds_since_start < SCREENSHOT_WARMUP_SECONDS) {
+      double normalized = 1.0 - (seconds_since_start / SCREENSHOT_WARMUP_SECONDS);
+      normalized = std::clamp(normalized, 0.0, 1.0);
+      double scale = 1.0 + normalized * (SCREENSHOT_WARMUP_MAX_SCALE - 1.0);
+      int scaled_interval = static_cast<int>(screenshot_interval * scale);
+      effective_interval = std::max(scaled_interval, screenshot_interval);
+    }
+  }
+
+  // When the camera zooms into a pair, capture rapid sequences for debugging (20 fps snapshots).
+  constexpr int PROXIMITY_SCREENSHOT_INTERVAL_MS = 50;
+  if (ctx->proximity_camera_active) {
+    effective_interval = std::min(effective_interval, PROXIMITY_SCREENSHOT_INTERVAL_MS);
+  }
 
   // PBO-based asynchronous capture path
   if (ctx->use_pbo_capture.load()) {
@@ -53,7 +74,7 @@ void handlePeriodicScreenshot(SimContext *ctx) {
     }
 
     // Initiate async capture every frame (returns immediately)
-    if (elapsed >= screenshot_interval) {
+    if (elapsed >= effective_interval) {
       g_pbo_capture->initiateCapture(ctx->render_window);
       ctx->last_screenshot_time = now;
     }
@@ -68,7 +89,7 @@ void handlePeriodicScreenshot(SimContext *ctx) {
   }
   // Traditional synchronous capture path (fallback)
   else {
-    if (elapsed >= screenshot_interval) {
+    if (elapsed >= effective_interval) {
       vtkNew<vtkWindowToImageFilter> windowToImageFilter;
       windowToImageFilter->SetInput(ctx->render_window);
       windowToImageFilter->SetScale(1);

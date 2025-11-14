@@ -29,7 +29,7 @@ void printKeyboardShortcuts() {
       << "  s             : Separate closest electron pair by doubling distance\n"
       << "  m             : Flip magnetic dipole for particle under cursor\n"
       << "  Ctrl+r        : Redirect particle under cursor toward origin\n"
-      << "  f             : Toggle source force arrows\n"
+      << "  f             : Toggle source force lines\n"
       << "  l             : Toggle dynamic periodic logging\n"
       << "  x             : Toggle proximity slowdown (timestep adjustment)\n"
       << "  [             : Shorten log interval\n"
@@ -220,9 +220,9 @@ void KeyPressInteractorStyle::OnKeyPress() {
       std::cout << ">>> No particle under cursor to flip magnetic dipole <<<\n" << std::flush;
     }
   } else if (key == "f" && !this->Interactor->GetControlKey() && !this->Interactor->GetShiftKey()) {
-    bool enabled = !context->show_source_force_arrows.load();
-    context->show_source_force_arrows = enabled;
-    std::cout << "\n>>> Electron/proton force arrows " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n" << std::flush;
+    bool enabled = !context->show_source_force_lines.load();
+    context->show_source_force_lines = enabled;
+    std::cout << "\n>>> Electron/proton force lines " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n" << std::flush;
   } else if (key == "l") {
     bool is_enabled = !context->dynamic_logging_enabled.load();
     context->dynamic_logging_enabled = is_enabled;

@@ -117,7 +117,7 @@ void updateUI(SimContext *ctx) {
                               "), D(Vec:" + vec_detail_status + "), X(ProxSlow:" + prox_slowdown_status +
                               "), Up/Down(dt), '['/']'(LogInt)\n"
                               "\n"
-                              "Force Arrows: Total (white), Electric (lime green), Dipole+Moving-charge (yellow), "
+                              "Force Lines: Total (white), Electric (lime green), Dipole+Moving-charge (yellow), "
                               "Dipole-only (pink), Lorentz (red)\n"
                               "              Electron-force (orange), Proton-force (blue)";
   ctx->controls_actor->SetInput(controls_text.c_str());

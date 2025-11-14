@@ -56,12 +56,12 @@
 
 namespace {
 constexpr double VISUAL_SCALE_FACTOR = 1e12;
-constexpr double FORCE_ARROW_VISUAL_SCALE = 0.15625;  // Half of 0.3125
-constexpr double FORCE_ARROW_MIN_VISIBLE_FORCE = 1e-8;
-constexpr double FORCE_ARROW_MIN_LENGTH = 0.0000625;  // Half of 0.000125
-constexpr double FORCE_ARROW_MAX_LENGTH = 0.078125;   // Half of 0.15625
-constexpr double FORCE_ARROW_THICKNESS = 0.009;       // Double of 0.0045
-constexpr double FORCE_ARROW_BASE_OFFSET = 0.004;
+constexpr double FORCE_LINE_VISUAL_SCALE = 0.15625;  // Half of 0.3125
+constexpr double FORCE_LINE_MIN_VISIBLE_FORCE = 1e-8;
+constexpr double FORCE_LINE_MIN_LENGTH = 0.0000625;  // Half of 0.000125
+constexpr double FORCE_LINE_MAX_LENGTH = 0.078125;   // Half of 0.15625
+constexpr double FORCE_LINE_THICKNESS = 0.009;       // Double of 0.0045
+constexpr double FORCE_LINE_BASE_OFFSET = 0.004;
 constexpr double MAG_FIELD_BASE_SCALE = 0.025;  // Half of 0.05
 constexpr double MAG_FIELD_MIN_VIS_STRENGTH = 1e-6;
 constexpr double MAG_FIELD_MIN_SCALE_FACTOR = 0.45;
@@ -77,7 +77,7 @@ constexpr double PROXIMITY_CAMERA_ZOOM_RATIO = 0.25;
 constexpr double PROXIMITY_CAMERA_DISTANCE_FACTOR = 4.0;
 constexpr double PROXIMITY_CAMERA_MIN_DISTANCE = 0.01;
 constexpr double PROXIMITY_CAMERA_SMOOTH_ALPHA = 0.18;
-constexpr double PROXIMITY_CAMERA_TRIGGER_DIST = 1e-14;
+constexpr double PROXIMITY_CAMERA_TRIGGER_DIST = 2e-14;
 constexpr double PROXIMITY_CAMERA_TRIGGER_DIST_SQ =
     PROXIMITY_CAMERA_TRIGGER_DIST * PROXIMITY_CAMERA_TRIGGER_DIST;
 
@@ -211,18 +211,18 @@ void updateMagnetDirectionDuringRender(Particle &p) {
 }
 #endif
 
-void updateForceArrowActor(const Vec3 &force, vtkActor *actor, vtkTransform *transform, const Vec3 &scaled_pos,
-                           double distance_scale = 1.0) {
+void updateForceLineActor(const Vec3 &force, vtkActor *actor, vtkTransform *transform, const Vec3 &scaled_pos,
+                          double distance_scale = 1.0) {
   if (!actor || !transform) return;
 
   double force_mag = magnitude(force);
-  if (!std::isfinite(force_mag) || force_mag < FORCE_ARROW_MIN_VISIBLE_FORCE) {
+  if (!std::isfinite(force_mag) || force_mag < FORCE_LINE_MIN_VISIBLE_FORCE) {
     actor->SetVisibility(false);
     return;
   }
 
-  double length = force_mag * FORCE_ARROW_VISUAL_SCALE * distance_scale;
-  length = std::clamp(length, FORCE_ARROW_MIN_LENGTH * distance_scale, FORCE_ARROW_MAX_LENGTH * distance_scale);
+  double length = force_mag * FORCE_LINE_VISUAL_SCALE * distance_scale;
+  length = std::clamp(length, FORCE_LINE_MIN_LENGTH * distance_scale, FORCE_LINE_MAX_LENGTH * distance_scale);
 
   Vec3 dir = normalize(force);
   Vec3 ref_up{0.0, 0.0, 1.0};
@@ -239,14 +239,14 @@ void updateForceArrowActor(const Vec3 &force, vtkActor *actor, vtkTransform *tra
   y_axis = y_axis / y_len;
   Vec3 z_axis = cross(dir, y_axis);
 
-  Vec3 base_pos = scaled_pos + dir * FORCE_ARROW_BASE_OFFSET * distance_scale;
+  Vec3 base_pos = scaled_pos + dir * FORCE_LINE_BASE_OFFSET * distance_scale;
 
   vtkNew<vtkMatrix4x4> matrix;
   matrix->Identity();
   for (int row = 0; row < 3; ++row) {
     matrix->SetElement(row, 0, dir[row] * length);
-    matrix->SetElement(row, 1, y_axis[row] * FORCE_ARROW_THICKNESS * distance_scale);
-    matrix->SetElement(row, 2, z_axis[row] * FORCE_ARROW_THICKNESS * distance_scale);
+    matrix->SetElement(row, 1, y_axis[row] * FORCE_LINE_THICKNESS * distance_scale);
+    matrix->SetElement(row, 2, z_axis[row] * FORCE_LINE_THICKNESS * distance_scale);
     matrix->SetElement(row, 3, base_pos[row]);
   }
   transform->SetMatrix(matrix);
@@ -264,7 +264,7 @@ void updateParticleActors(SimContext *ctx) {
   ParticleType frame_worst_particle_type = ELECTRON;
 #endif
 
-  const bool show_source_force_arrows = ctx->show_source_force_arrows.load();
+  const bool show_source_force_lines = ctx->show_source_force_lines.load();
   auto now = std::chrono::steady_clock::now();
   auto &label_state = particleLabelState();
   if (!label_state.initialized) {
@@ -354,24 +354,24 @@ void updateParticleActors(SimContext *ctx) {
       p.label_actor->SetVisibility(particle_labels_visible);
     }
 
-    if (show_source_force_arrows) {
-      updateForceArrowActor(p.e_f_from_protons_for_vis, p.proton_force_actor, p.proton_force_transform, scaled_pos,
-                            distance_scale);
-      updateForceArrowActor(p.e_f_from_elctrns_for_vis, p.electron_force_actor, p.electron_force_transform, scaled_pos,
-                            distance_scale);
+    if (show_source_force_lines) {
+      updateForceLineActor(p.e_f_from_protons_for_vis, p.proton_force_actor, p.proton_force_transform, scaled_pos,
+                           distance_scale);
+      updateForceLineActor(p.e_f_from_elctrns_for_vis, p.electron_force_actor, p.electron_force_transform, scaled_pos,
+                           distance_scale);
     } else {
       if (p.proton_force_actor) p.proton_force_actor->SetVisibility(false);
       if (p.electron_force_actor) p.electron_force_actor->SetVisibility(false);
     }
-    updateForceArrowActor(p.electric_force_log, p.total_electric_force_actor, p.total_electric_force_transform,
-                          scaled_pos, distance_scale);
-    updateForceArrowActor(p.total_force, p.total_force_actor, p.total_force_transform, scaled_pos, distance_scale);
-    updateForceArrowActor(p.dipole_dipole_force_log, p.dipole_dipole_force_actor, p.dipole_dipole_force_transform,
-                          scaled_pos, distance_scale);
-    updateForceArrowActor(p.lorentz_force, p.moving_charge_force_actor, p.moving_charge_force_transform, scaled_pos,
-                          distance_scale);
-    updateForceArrowActor(p.dipole_with_moving_charge_forces_log, p.dipole_with_moving_charge_forces_actor,
-                          p.dipole_with_moving_charge_forces_transform, scaled_pos, distance_scale);
+    updateForceLineActor(p.electric_force_log, p.total_electric_force_actor, p.total_electric_force_transform,
+                         scaled_pos, distance_scale);
+    updateForceLineActor(p.total_force, p.total_force_actor, p.total_force_transform, scaled_pos, distance_scale);
+    updateForceLineActor(p.dipole_dipole_force_log, p.dipole_dipole_force_actor, p.dipole_dipole_force_transform,
+                         scaled_pos, distance_scale);
+    updateForceLineActor(p.lorentz_force, p.moving_charge_force_actor, p.moving_charge_force_transform, scaled_pos,
+                         distance_scale);
+    updateForceLineActor(p.dipole_with_moving_charge_forces_log, p.dipole_with_moving_charge_forces_actor,
+                         p.dipole_with_moving_charge_forces_transform, scaled_pos, distance_scale);
 
     if (p.magnetic_field_actor && p.magnetic_field_transform) {
       double strength_ratio = 0.0;

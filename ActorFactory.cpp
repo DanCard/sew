@@ -8,6 +8,7 @@
 #include <vtkInformation.h>
 #include <vtkInformationIntegerKey.h>
 #include <vtkLODActor.h>
+#include <vtkLineSource.h>
 #include <vtkParametricFunctionSource.h>
 #include <vtkParametricTorus.h>
 #include <vtkPoints.h>
@@ -162,16 +163,20 @@ vtkSmartPointer<vtkLODActor> createParticleActor(const Vec3 &color_rgb, double r
   return createParticleActor(cfg);
 }
 
-ForceArrowComponents createForceArrowActor(const Vec3 &color_rgb) {
-  vtkNew<vtkArrowSource> arrow_source;
-  arrow_source->SetTipLength(0.25);
-  arrow_source->SetTipRadius(0.03);   // Reduced from 0.05 for thinner arrows
-  arrow_source->SetShaftRadius(0.006); // Reduced from 0.01 for thinner arrows
-  arrow_source->SetShaftResolution(16);
-  arrow_source->SetTipResolution(24);
+ForceLineComponents createForceLineActor(const Vec3 &color_rgb) {
+  vtkNew<vtkLineSource> line_source;
+  line_source->SetPoint1(0.0, 0.0, 0.0);
+  line_source->SetPoint2(1.0, 0.0, 0.0);  // Unit segment along +X; transforms stretch to actual force vector.
+  line_source->SetResolution(1);
+
+  vtkNew<vtkTubeFilter> tube_filter;
+  tube_filter->SetInputConnection(line_source->GetOutputPort());
+  tube_filter->SetRadius(0.006);  // Match prior shaft thickness
+  tube_filter->SetNumberOfSides(16);
+  tube_filter->CappingOn();
 
   vtkNew<vtkPolyDataMapper> mapper;
-  mapper->SetInputConnection(arrow_source->GetOutputPort());
+  mapper->SetInputConnection(tube_filter->GetOutputPort());
 
   vtkNew<vtkActor> actor;
   actor->SetMapper(mapper);
@@ -184,7 +189,7 @@ ForceArrowComponents createForceArrowActor(const Vec3 &color_rgb) {
   transform->PostMultiply();
   actor->SetUserTransform(transform);
 
-  ForceArrowComponents components;
+  ForceLineComponents components;
   components.actor = actor;
   components.transform = transform;
   return components;

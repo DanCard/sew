@@ -210,33 +210,33 @@ static void createParticles(SimContext &ctx, size_t count, ParticleType type, st
 
     constexpr Vec3 ELECTRON_FORCE_COLOR{0.95, 0.60, 0.20};  // Orange
     constexpr Vec3 PROTON_FORCE_COLOR{0.25, 0.55, 0.95};
-    ForceArrowComponents electron_arrow = createForceArrowActor(ELECTRON_FORCE_COLOR);
-    ForceArrowComponents proton_arrow = createForceArrowActor(PROTON_FORCE_COLOR);
+    ForceLineComponents electron_line = createForceLineActor(ELECTRON_FORCE_COLOR);
+    ForceLineComponents proton_line = createForceLineActor(PROTON_FORCE_COLOR);
     constexpr Vec3 TOTAL_ELECTRIC_FORCE_COLOR{0.35, 0.95, 0.35};
     constexpr Vec3 TOTAL_FORCE_COLOR{0.95, 0.95, 0.95};
     constexpr Vec3 DIPOLE_WITH_MOVING_CHARGE_FORCE_COLOR{0.95, 0.85, 0.25};
     constexpr Vec3 DIPOLE_FORCE_COLOR{0.95, 0.45, 0.85};         // Pink
     constexpr Vec3 MOVING_CHARGE_FORCE_COLOR{0.95, 0.30, 0.30};  // Red for Lorentz force
-    ForceArrowComponents total_electric_arrow = createForceArrowActor(TOTAL_ELECTRIC_FORCE_COLOR);
-    ForceArrowComponents total_arrow = createForceArrowActor(TOTAL_FORCE_COLOR);
-    ForceArrowComponents dipole_with_moving_charge_arrow = createForceArrowActor(DIPOLE_WITH_MOVING_CHARGE_FORCE_COLOR);
-    ForceArrowComponents dipole_arrow = createForceArrowActor(DIPOLE_FORCE_COLOR);
-    ForceArrowComponents moving_charge_arrow = createForceArrowActor(MOVING_CHARGE_FORCE_COLOR);
+    ForceLineComponents total_electric_line = createForceLineActor(TOTAL_ELECTRIC_FORCE_COLOR);
+    ForceLineComponents total_line = createForceLineActor(TOTAL_FORCE_COLOR);
+    ForceLineComponents dipole_with_moving_charge_line = createForceLineActor(DIPOLE_WITH_MOVING_CHARGE_FORCE_COLOR);
+    ForceLineComponents dipole_line = createForceLineActor(DIPOLE_FORCE_COLOR);
+    ForceLineComponents moving_charge_line = createForceLineActor(MOVING_CHARGE_FORCE_COLOR);
     FieldLineComponents field_lines = createDipoleFieldActor(p.color);
-    p.electron_force_actor = electron_arrow.actor;
-    p.electron_force_transform = electron_arrow.transform;
-    p.proton_force_actor = proton_arrow.actor;
-    p.proton_force_transform = proton_arrow.transform;
-    p.total_electric_force_actor = total_electric_arrow.actor;
-    p.total_electric_force_transform = total_electric_arrow.transform;
-    p.total_force_actor = total_arrow.actor;
-    p.total_force_transform = total_arrow.transform;
-    p.dipole_with_moving_charge_forces_actor = dipole_with_moving_charge_arrow.actor;
-    p.dipole_with_moving_charge_forces_transform = dipole_with_moving_charge_arrow.transform;
-    p.dipole_dipole_force_actor = dipole_arrow.actor;
-    p.dipole_dipole_force_transform = dipole_arrow.transform;
-    p.moving_charge_force_actor = moving_charge_arrow.actor;
-    p.moving_charge_force_transform = moving_charge_arrow.transform;
+    p.electron_force_actor = electron_line.actor;
+    p.electron_force_transform = electron_line.transform;
+    p.proton_force_actor = proton_line.actor;
+    p.proton_force_transform = proton_line.transform;
+    p.total_electric_force_actor = total_electric_line.actor;
+    p.total_electric_force_transform = total_electric_line.transform;
+    p.total_force_actor = total_line.actor;
+    p.total_force_transform = total_line.transform;
+    p.dipole_with_moving_charge_forces_actor = dipole_with_moving_charge_line.actor;
+    p.dipole_with_moving_charge_forces_transform = dipole_with_moving_charge_line.transform;
+    p.dipole_dipole_force_actor = dipole_line.actor;
+    p.dipole_dipole_force_transform = dipole_line.transform;
+    p.moving_charge_force_actor = moving_charge_line.actor;
+    p.moving_charge_force_transform = moving_charge_line.transform;
     p.magnetic_field_actor = field_lines.actor;
     p.magnetic_field_transform = field_lines.transform;
     p.electron_force_actor->SetVisibility(false);

@@ -38,7 +38,7 @@ This project is a 3D physics simulation of atomic particles (electrons and proto
 
 - **Rendering.cpp**: Manages the 3D rendering aspects:
   - Updates particle actor positions and properties in the scene
-  - Handles force arrow visualization for different force types
+  - Handles force line visualization for different force types
   - Sets up the 3D scene with axes and background
   - Configures camera settings for optimal viewing
 
@@ -49,12 +49,12 @@ This project is a 3D physics simulation of atomic particles (electrons and proto
 
 - **ActorFactory.cpp**: Creates VTK actors for visualization:
   - Creates particle actors with appropriate geometry and appearance
-  - Creates force visualization arrows
+  - Creates force visualization lines
   - Handles particle tagging for interaction handling
 
 - **ActorFactory.h**: Header file declaring actor factory functions:
   - `createParticleActor()`: Creates particle actors with specified properties
-  - `createForceArrowActor()`: Creates force visualization arrows
+  - `createForceLineActor()`: Creates force visualization lines
   - `TagParticleIndex()` / `ReadParticleIndex()`: Functions for tagging and reading particle indices
 
 - **Tail.cpp**: Manages particle tail visualization:
@@ -129,7 +129,7 @@ This project is a 3D physics simulation of atomic particles (electrons and proto
 5. **Energy Conservation**: Implements energy clamping to prevent particles from escaping
 6. **Performance Optimized**: Uses LOD (Level of Detail) actors and efficient rendering
 
-### Force Arrow Legend
+### Force Line Legend
 
 - **Red** (`0.95, 0.35, 0.35`): Electric force contribution from electrons
 - **Blue** (`0.25, 0.55, 0.95`): Electric force contribution from protons

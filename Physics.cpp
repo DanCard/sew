@@ -840,9 +840,8 @@ void formatThresholdWarnings(std::ostringstream &text, ForcePairings fp[2], Thre
   }
 }
 
-void formatDetailedPairLog(std::ostringstream &text, SimContext *ctx, ForcePairings fp[2],
-                           ParticleForceResult forces[2], ParticleForceChange changes[2], Thresh thresh[2],
-                           const LogTriggers &triggers) {
+void formatDetailedPairLog(std::ostringstream &text, ForcePairings fp[2], ParticleForceResult forces[2],
+                           ParticleForceChange changes[2], Thresh thresh[2], const LogTriggers &triggers) {
   using std::fixed;
   using std::noshowpos;
   using std::scientific;
@@ -965,8 +964,8 @@ void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairings fp[2], Particle
 
   if (should_log) {
     did_we_log_this_step = true;
-    // Change screenshot interval to 500ms when anomalies are detected
-    ctx->screenshot_interval_ms.store(300);  // Doesn't work.  Resets below in current step.
+    // Change screenshot interval to 50ms when anomalies are detected
+    ctx->screenshot_interval_ms.store(50);
 
     std::ostringstream text;
 
@@ -974,7 +973,7 @@ void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairings fp[2], Particle
     formatThresholdWarnings(text, fp, thresh, ctx);
 
     // Format detailed pair log with trigger indicators
-    formatDetailedPairLog(text, ctx, fp, forces, changes, thresh, triggers);
+    formatDetailedPairLog(text, fp, forces, changes, thresh, triggers);
 
     // Add escape velocity statistics
     EscapeVelocityStats esc = calcEscapeVelocityStats(*fp[0].me, *fp[1].me, fp[0].dist, forces[0].total_f_len);
@@ -1000,7 +999,7 @@ void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairings fp[2], Particle
       writePerParticleDetailLog(p_info, *fp[i].me);
     }
   } else {
-    if (!did_we_log_this_step && ctx->screenshot_interval_ms == 300) {
+    if (!did_we_log_this_step && ctx->screenshot_interval_ms == 50) {
       ctx->screenshot_interval_ms.store(800);
     }
   }
