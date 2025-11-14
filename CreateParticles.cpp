@@ -1,5 +1,7 @@
 #include "CreateParticles.h"
 
+#include <vtkBillboardTextActor3D.h>
+#include <vtkTextProperty.h>
 #include <vtkTransform.h>
 
 #include <algorithm>
@@ -245,6 +247,17 @@ static void createParticles(SimContext &ctx, size_t count, ParticleType type, st
     p.dipole_dipole_force_actor->SetVisibility(false);
     p.moving_charge_force_actor->SetVisibility(false);
     p.magnetic_field_actor->SetVisibility(false);
+    vtkNew<vtkBillboardTextActor3D> label_actor;
+    label_actor->SetInput(p.short_name.c_str());
+    label_actor->GetTextProperty()->SetColor(p.color[0], p.color[1], p.color[2]);
+    label_actor->GetTextProperty()->SetBold(true);
+    label_actor->GetTextProperty()->SetJustificationToCentered();
+    label_actor->GetTextProperty()->SetBackgroundColor(0.0, 0.0, 0.0);
+    label_actor->GetTextProperty()->SetBackgroundOpacity(0.5);
+    label_actor->SetVisibility(false);
+    label_actor->PickableOff();
+    label_actor->SetScale(0.003);
+    p.label_actor = label_actor;
   }
   std::cout << "\n";
 }

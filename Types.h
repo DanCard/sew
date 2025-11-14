@@ -13,6 +13,7 @@
 
 class vtkActor;
 class vtkLODActor;
+class vtkBillboardTextActor3D;
 class vtkRenderer;
 class vtkRenderWindow;
 class vtkTextActor;
@@ -113,6 +114,7 @@ struct Particle {
   vtkSmartPointer<vtkTransform> magnetic_field_transform;
   vtkSmartPointer<vtkActor> moving_charge_force_actor;
   vtkSmartPointer<vtkTransform> moving_charge_force_transform;
+  vtkSmartPointer<vtkBillboardTextActor3D> label_actor;
   Vec3 prev_total_force{0, 0, 0};
 };
 
@@ -177,6 +179,7 @@ struct SimContext {
   Vec3 orbit_start_position{0.0, 0.0, 0.0};
   Vec3 orbit_focal_point{0.0, 0.0, 0.0};
   Vec3 orbit_view_up{0.0, 1.0, 0.0};
+
 };
 
 // Global context (defined in main.cpp)

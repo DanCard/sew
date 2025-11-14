@@ -2,6 +2,7 @@
 
 #include <vtkActor.h>
 #include <vtkAxesActor.h>
+#include <vtkBillboardTextActor3D.h>
 #include <vtkCallbackCommand.h>
 #include <vtkCamera.h>
 #include <vtkCaptionActor2D.h>
@@ -67,6 +68,23 @@ constexpr double MAG_FIELD_MIN_SCALE_FACTOR = 0.45;
 constexpr double MAG_FIELD_MAX_SCALE_FACTOR = 0.95;
 constexpr double MAG_FIELD_MIN_OPACITY = 0.55;
 constexpr double MAG_FIELD_MAX_OPACITY = 0.95;
+constexpr double PARTICLE_LABEL_VERTICAL_OFFSET = 0.01;
+constexpr double PARTICLE_LABEL_BASE_SCALE = 0.0035;
+constexpr auto PARTICLE_LABEL_INITIAL_FLASH_INTERVAL = std::chrono::milliseconds(500); // Base cadence
+constexpr auto PARTICLE_LABEL_INTERVAL_INCREMENT = std::chrono::milliseconds(400);     // Increase interval after each flash
+constexpr auto PARTICLE_LABEL_FLASH_DURATION = std::chrono::milliseconds(1500);        // Keep them on screen briefly
+
+struct ParticleLabelState {
+  bool initialized = false;
+  std::chrono::steady_clock::time_point last_flash{};
+  std::chrono::steady_clock::time_point visible_until{};
+  std::chrono::steady_clock::duration interval = PARTICLE_LABEL_INITIAL_FLASH_INTERVAL;
+};
+
+ParticleLabelState &particleLabelState() {
+  static ParticleLabelState state;
+  return state;
+}
 
 // Distance-based visual scaling thresholds (in meters, before VISUAL_SCALE_FACTOR)
 constexpr double NEAR_NUCLEUS_DISTANCE = 2.5e-13;  // Close to nucleus
@@ -235,6 +253,21 @@ void updateParticleActors(SimContext *ctx) {
 #endif
 
   const bool show_source_force_arrows = ctx->show_source_force_arrows.load();
+  auto now = std::chrono::steady_clock::now();
+  auto &label_state = particleLabelState();
+  if (!label_state.initialized) {
+    label_state.initialized = true;
+    label_state.interval = PARTICLE_LABEL_INITIAL_FLASH_INTERVAL;
+    label_state.last_flash = now;
+    label_state.visible_until = now + PARTICLE_LABEL_FLASH_DURATION;
+    label_state.interval += PARTICLE_LABEL_INTERVAL_INCREMENT;
+  } else if (now - label_state.last_flash >= label_state.interval) {
+    label_state.last_flash = now;
+    label_state.visible_until = now + PARTICLE_LABEL_FLASH_DURATION;
+    label_state.interval += PARTICLE_LABEL_INTERVAL_INCREMENT;
+  }
+  bool particle_labels_visible = now <= label_state.visible_until;
+
   for (size_t i = 0; i < ctx->particles.size(); ++i) {
 #if ENABLE_RENDER_PROFILING
     const auto particle_start = Clock::now();
@@ -300,6 +333,14 @@ void updateParticleActors(SimContext *ctx) {
       p.actor->GetProperty()->SetOpacity(charge_ratio);
     }
     updateParticleTails(ctx, p, scaled_pos, static_cast<int>(i), distance_scale);
+    if (p.label_actor) {
+      // Keep labels hovering just above the particle and flash them periodically.
+      Vec3 label_pos = scaled_pos + Vec3{0.0, PARTICLE_LABEL_VERTICAL_OFFSET * distance_scale, 0.0};
+      double label_scale = PARTICLE_LABEL_BASE_SCALE * distance_scale;
+      p.label_actor->SetPosition(label_pos[0], label_pos[1], label_pos[2]);
+      p.label_actor->SetScale(label_scale, label_scale, label_scale);
+      p.label_actor->SetVisibility(particle_labels_visible);
+    }
 
     if (show_source_force_arrows) {
       updateForceArrowActor(p.e_f_from_protons_for_vis, p.proton_force_actor, p.proton_force_transform, scaled_pos,
@@ -436,6 +477,9 @@ void SetupScene(vtkRenderer *renderer, const SimContext &ctx) {
     renderer->AddActor(p.dipole_dipole_force_actor);
     renderer->AddActor(p.moving_charge_force_actor);
     renderer->AddActor(p.magnetic_field_actor);
+    if (p.label_actor) {
+      renderer->AddActor(p.label_actor);
+    }
   }
   vtkNew<vtkAxesActor> axes;
   axes->SetTotalLength(8.0, 8.0, 8.0);

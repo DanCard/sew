@@ -630,9 +630,9 @@ void intervalLogging(SimContext &ctx, int current_log_interval_ms) {
     // Write logs
     std::string cons_line_str = cons_line_g.str();
     std::string file_line_str = file_line_g.str();
-    writePerParticleLog(cons_line_str, pa);
-    writeAllParticleLog(file_line_str);
     std::cout << cons_line_str << std::flush;
+    writePerParticleLog(cons_line_str + " " + std::to_string(ctx.n_time_steps), pa);
+    writeAllParticleLog(file_line_str);
 
     // Reset per-logging-interval variables
     pa.precision_loss_since_last_log = false;  // Clear sticky precision loss flag (only cleared here)
@@ -922,7 +922,7 @@ inline std::string formatPerParticleLog(SimContext *ctx, ForcePairings fp, Parti
        << "  Dimo " << magnitude(fp.dipole_moving_charge_force) << " ⮕" << fp.dipole_moving_charge_force << "  🏃"
        << magnitude(force.lorentz_f) << setprecision(1) << "  μ⮕" << (fp.me->magnet_dir * fp.me->magnet_strength)
        << "  r̂⮕" << r_me_to_ot << "  dt " << ctx->time_step_duration << "  " << std::setw(11)
-       << ctx->n_time_steps << "\n";
+       << ctx->n_time_steps;
 
   return text.str();
 }
