@@ -179,6 +179,15 @@ struct SimContext {
   Vec3 orbit_start_position{0.0, 0.0, 0.0};
   Vec3 orbit_focal_point{0.0, 0.0, 0.0};
   Vec3 orbit_view_up{0.0, 1.0, 0.0};
+  // Auto-focus camera state when proximity slowdown is active
+  bool proximity_camera_active = false;
+  Vec3 proximity_camera_restore_position{0.0, 0.0, 0.0};
+  Vec3 proximity_camera_restore_focal{0.0, 0.0, 0.0};
+  Vec3 proximity_camera_restore_view_up{0.0, 1.0, 0.0};
+  Vec3 proximity_camera_view_dir{0.0, 0.0, 1.0};
+  double proximity_camera_restore_distance = 1.0;
+  Vec3 proximity_camera_smoothed_position{0.0, 0.0, 0.0};
+  Vec3 proximity_camera_smoothed_focal{0.0, 0.0, 0.0};
 
 };
 

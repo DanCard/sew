@@ -156,6 +156,7 @@ void vtkTimerCallback(vtkObject *, unsigned long, void *client_data, void *) {
   ctx->timer_log->StartTimer();
   updateParticleActors(ctx);
   UpdateCameraOrbit(ctx->renderer, *ctx);
+  UpdateProximityCameraFocus(*ctx);
   updateUI(ctx);
   ctx->renderer->GetRenderWindow()->Render();
   handlePeriodicLogging(ctx);

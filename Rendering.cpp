@@ -73,6 +73,13 @@ constexpr double PARTICLE_LABEL_BASE_SCALE = 0.0035;
 constexpr auto PARTICLE_LABEL_INITIAL_FLASH_INTERVAL = std::chrono::milliseconds(500); // Base cadence
 constexpr auto PARTICLE_LABEL_INTERVAL_INCREMENT = std::chrono::milliseconds(400);     // Increase interval after each flash
 constexpr auto PARTICLE_LABEL_FLASH_DURATION = std::chrono::milliseconds(1500);        // Keep them on screen briefly
+constexpr double PROXIMITY_CAMERA_ZOOM_RATIO = 0.25;
+constexpr double PROXIMITY_CAMERA_DISTANCE_FACTOR = 4.0;
+constexpr double PROXIMITY_CAMERA_MIN_DISTANCE = 0.01;
+constexpr double PROXIMITY_CAMERA_SMOOTH_ALPHA = 0.18;
+constexpr double PROXIMITY_CAMERA_TRIGGER_DIST = 1e-14;
+constexpr double PROXIMITY_CAMERA_TRIGGER_DIST_SQ =
+    PROXIMITY_CAMERA_TRIGGER_DIST * PROXIMITY_CAMERA_TRIGGER_DIST;
 
 struct ParticleLabelState {
   bool initialized = false;
@@ -84,6 +91,11 @@ struct ParticleLabelState {
 ParticleLabelState &particleLabelState() {
   static ParticleLabelState state;
   return state;
+}
+
+Vec3 lerpVec3(const Vec3 &from, const Vec3 &to, double alpha) {
+  alpha = std::clamp(alpha, 0.0, 1.0);
+  return from * (1.0 - alpha) + to * alpha;
 }
 
 // Distance-based visual scaling thresholds (in meters, before VISUAL_SCALE_FACTOR)
@@ -668,5 +680,121 @@ void UpdateCameraOrbit(vtkRenderer *renderer, SimContext &ctx) {
   camera->SetFocalPoint(ctx.orbit_focal_point[0], ctx.orbit_focal_point[1], ctx.orbit_focal_point[2]);
   camera->SetViewUp(ctx.orbit_view_up[0], ctx.orbit_view_up[1], ctx.orbit_view_up[2]);
 
+  renderer->ResetCameraClippingRange();
+}
+
+void UpdateProximityCameraFocus(SimContext &ctx) {
+  vtkRenderer *renderer = ctx.renderer;
+  if (!renderer) {
+    return;
+  }
+
+  vtkCamera *camera = renderer->GetActiveCamera();
+  if (!camera) {
+    return;
+  }
+
+  double min_dist_sq = ctx.min_particle_dist_sq.load();
+  bool close_enough = std::isfinite(min_dist_sq) && min_dist_sq > 0.0 &&
+                      min_dist_sq <= PROXIMITY_CAMERA_TRIGGER_DIST_SQ;
+  bool slowing = ctx.is_proximity_slowed.load();
+  bool should_focus = slowing || close_enough;
+
+  if (!should_focus) {
+    if (ctx.proximity_camera_active) {
+      camera->SetPosition(ctx.proximity_camera_restore_position[0], ctx.proximity_camera_restore_position[1],
+                          ctx.proximity_camera_restore_position[2]);
+      camera->SetFocalPoint(ctx.proximity_camera_restore_focal[0], ctx.proximity_camera_restore_focal[1],
+                            ctx.proximity_camera_restore_focal[2]);
+      camera->SetViewUp(ctx.proximity_camera_restore_view_up[0], ctx.proximity_camera_restore_view_up[1],
+                        ctx.proximity_camera_restore_view_up[2]);
+      renderer->ResetCameraClippingRange();
+      ctx.proximity_camera_active = false;
+    }
+    return;
+  }
+
+  if (ctx.particles.size() < 2) {
+    return;
+  }
+
+  size_t idx1 = ctx.closest_particle_idx1.load();
+  size_t idx2 = ctx.closest_particle_idx2.load();
+  if (idx1 >= ctx.particles.size() || idx2 >= ctx.particles.size() || idx1 == idx2) {
+    return;
+  }
+
+  Particle &p1 = ctx.particles[idx1];
+  Particle &p2 = ctx.particles[idx2];
+
+  Vec3 p1_visual = p1.pos * VISUAL_SCALE_FACTOR;
+  Vec3 p2_visual = p2.pos * VISUAL_SCALE_FACTOR;
+  Vec3 midpoint = (p1_visual + p2_visual) * 0.5;
+  Vec3 separation = p2_visual - p1_visual;
+  double separation_mag = magnitude(separation);
+  if (!std::isfinite(separation_mag)) {
+    separation_mag = 0.0;
+  }
+
+  if (!ctx.proximity_camera_active) {
+    double pos[3], focal[3], view_up[3];
+    camera->GetPosition(pos);
+    camera->GetFocalPoint(focal);
+    camera->GetViewUp(view_up);
+    ctx.proximity_camera_restore_position = {pos[0], pos[1], pos[2]};
+    ctx.proximity_camera_restore_focal = {focal[0], focal[1], focal[2]};
+    ctx.proximity_camera_restore_view_up = {view_up[0], view_up[1], view_up[2]};
+
+    Vec3 dir = ctx.proximity_camera_restore_position - ctx.proximity_camera_restore_focal;
+    double dir_len = magnitude(dir);
+    if (!std::isfinite(dir_len) || dir_len < 1e-6) {
+      dir = {0.0, 0.0, 1.0};
+      dir_len = 1.0;
+    } else {
+      dir = dir / dir_len;
+    }
+    ctx.proximity_camera_view_dir = dir;
+    ctx.proximity_camera_restore_distance = dir_len;
+    ctx.proximity_camera_smoothed_position = ctx.proximity_camera_restore_position;
+    ctx.proximity_camera_smoothed_focal = ctx.proximity_camera_restore_focal;
+    ctx.proximity_camera_active = true;
+    ctx.camera_orbit_active = false;
+  }
+
+  double baseline_dist = ctx.proximity_camera_restore_distance;
+  if (!std::isfinite(baseline_dist) || baseline_dist <= 0.0) {
+    baseline_dist = separation_mag > 0.0 ? separation_mag * PROXIMITY_CAMERA_DISTANCE_FACTOR : 1.0;
+  }
+
+  double coverage_dist =
+      std::max(separation_mag * PROXIMITY_CAMERA_DISTANCE_FACTOR, PROXIMITY_CAMERA_MIN_DISTANCE);
+  double zoom_dist = std::max(baseline_dist * PROXIMITY_CAMERA_ZOOM_RATIO, PROXIMITY_CAMERA_MIN_DISTANCE);
+  double target_dist = std::max(coverage_dist, zoom_dist);
+  target_dist = std::min(target_dist, baseline_dist);
+  if (!std::isfinite(target_dist) || target_dist <= 0.0) {
+    target_dist = baseline_dist;
+  }
+
+  Vec3 view_dir = ctx.proximity_camera_view_dir;
+  double view_len_sq = magnitude_sq(view_dir);
+  if (!std::isfinite(view_len_sq) || view_len_sq < 1e-12) {
+    view_dir = {0.0, 0.0, 1.0};
+  }
+
+  Vec3 desired_pos = midpoint + view_dir * target_dist;
+  Vec3 desired_focal = midpoint;
+
+  ctx.proximity_camera_smoothed_position =
+      lerpVec3(ctx.proximity_camera_smoothed_position, desired_pos, PROXIMITY_CAMERA_SMOOTH_ALPHA);
+  ctx.proximity_camera_smoothed_focal =
+      lerpVec3(ctx.proximity_camera_smoothed_focal, desired_focal, PROXIMITY_CAMERA_SMOOTH_ALPHA);
+
+  Vec3 new_pos = ctx.proximity_camera_smoothed_position;
+  Vec3 new_focal = ctx.proximity_camera_smoothed_focal;
+
+  camera->SetPosition(new_pos[0], new_pos[1], new_pos[2]);
+  camera->SetFocalPoint(new_focal[0], new_focal[1], new_focal[2]);
+  camera->SetViewUp(ctx.proximity_camera_restore_view_up[0], ctx.proximity_camera_restore_view_up[1],
+                    ctx.proximity_camera_restore_view_up[2]);
   renderer->ResetCameraClippingRange();
 }

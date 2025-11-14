@@ -28,3 +28,4 @@ void RestoreInitialCameraPose(vtkRenderer* renderer, const SimContext& ctx);
 // Camera orbit animation
 void StartCameraOrbit(SimContext& ctx);
 void UpdateCameraOrbit(vtkRenderer* renderer, SimContext& ctx);
+void UpdateProximityCameraFocus(SimContext& ctx);
