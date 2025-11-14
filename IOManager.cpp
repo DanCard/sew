@@ -118,7 +118,7 @@ void IOManager::stop() {
 //    - Ensures no data races
 //
 // 3. Lock held during work execution:
-//    - KEEPS lock during logParticleState() and saveScreenshotFromImageData()
+//    - KEEPS lock during intervalLogging() and saveScreenshotFromImageData()
 //    - This is INTENTIONAL - prevents request queue from growing while processing
 //    - If lock was released during work: producer threads could pile up requests
 //      faster than IO thread processes them, causing unbounded queue growth
@@ -147,7 +147,7 @@ void IOManager::run() {
 
     // Process logging requests (LOCK STILL HELD - prevents request pileup)
     if (logging_requested || ctx.request_interval_log.load()) {
-      logParticleState(ctx, ctx.current_log_interval_ms.load());
+      intervalLogging(ctx, ctx.current_log_interval_ms.load());
       logging_requested = false;  // Clear flag
       ctx.request_interval_log.store(false);
     }
