@@ -17,6 +17,7 @@ add_executable(AtomSimulation
   main.cpp
   CreateParticles.cpp
   Physics.cpp
+  LogPhysics.cpp
   Rendering.cpp
   Hud.cpp
   Tail.cpp

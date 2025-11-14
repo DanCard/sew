@@ -46,6 +46,7 @@
 
 #include <iostream>
 
+#include "LogPhysics.h"
 #include "Physics.h"
 #include "RenderLoop.h"
 #include "Screenshot.h"
