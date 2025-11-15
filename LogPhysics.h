@@ -6,8 +6,7 @@
 void intervalLogging(SimContext& ctx, int current_log_interval_ms);
 
 // Below is for per time step detail logging.
-
-struct ForcePairForLog {
+struct ParticleInteraction {  // Stores pairwise interaction data between two particles for logging.
   Particle* me;
   Particle* ot;       // Other particle
   size_t idx1, idx2;  // Same as me->index and ot->index
@@ -18,9 +17,9 @@ struct ForcePairForLog {
   Vec3 B_total_from_ot_at_me;
 };
 
-ForcePairForLog* initAndGetForcePairings(size_t i, size_t j, Particle& p1, Particle& p2, double dist_len_safe,
-                                         const Vec3& e_force_vec);
-void maybeLogPairDetails(SimContext* ctx, ForcePairForLog fp[2]);
+ParticleInteraction* updateInteraction(size_t i, size_t j, Particle& p1, Particle& p2, double dist_len_safe,
+                                       const Vec3& e_force_vec);
+void maybeLogPairDetails(SimContext* ctx, ParticleInteraction interaction[2]);
 void resetDetailedLogState();
 
 // Above is for per time step detail logging.

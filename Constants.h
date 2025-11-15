@@ -1,6 +1,8 @@
 // Physical and simulation constants
 #pragma once
 
+#include <cstddef>
+
 constexpr double E_CHARGE = 1.60217663e-19;
 constexpr double M_ELECTRON = 9.1093837e-31;
 constexpr double M_PROTON = 1.67262192e-27;
@@ -33,3 +35,5 @@ constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true;  // When true, seed particle 
 
 constexpr int DEFAULT_LOG_INTERVAL_MS = 2000;
 constexpr double FASTEST_LOG_INTERVAL_MS = 100.0;  // Shortest duration between interval logs (max frequency = 10 Hz)
+
+constexpr size_t MAX_CACHED_PARTICLES = 16;  // Max particle count supported by interaction cache logging

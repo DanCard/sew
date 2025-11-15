@@ -45,9 +45,9 @@ struct ParticleForceResult {
 };
 
 // Forward declarations for internal logging functions
-static void writePhysicsDetailedLog(const std::string &text, SimContext &ctx);
-static void writePerParticleLog(const std::string &line, const Particle &particle);
-static void writePerParticleDetailLog(const std::string &line, const Particle &particle);
+static void writePhysicsDetailedLog(const std::string& text, SimContext& ctx);
+static void writePerParticleLog(const std::string& line, const Particle& particle);
+static void writePerParticleDetailLog(const std::string& line, const Particle& particle);
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val) {
@@ -67,7 +67,7 @@ static std::string format_exp(double val) {
  * Calculate angular momentum in units of ℏ (reduced Planck constant)
  * Returns (L / ℏ) * 100% where L = |pa| × |r| (relativistic momentum × position)
  */
-float calcAngularMomentumInPlanckUnits(const Vec3 &momentum, const Vec3 &position) {
+float calcAngularMomentumInPlanckUnits(const Vec3& momentum, const Vec3& position) {
   double L = magnitude(momentum) * magnitude(position);
   return static_cast<float>((L / PLANCK) * 100.0);
 }
@@ -81,8 +81,7 @@ float calcAngularMomentumInPlanckUnits(const Vec3 &momentum, const Vec3 &positio
  * @param force_mag Total force magnitude on p1 (N)
  * @return EscapeVelocityStats structure with all escape velocity data
  */
-EscapeVelocityStats calcEscapeVelocityStats(const Particle &p1, const Particle &p2, double distance,
-                                            double force_mag) {
+EscapeVelocityStats calcEscapeVelocityStats(const Particle& p1, const Particle& p2, double distance, double force_mag) {
   EscapeVelocityStats stats;
   /*
   For a particle to escape, its kinetic energy must equal (or exceed) the potential energy:
@@ -131,7 +130,7 @@ EscapeVelocityStats calcEscapeVelocityStats(const Particle &p1, const Particle &
 }
 
 namespace {
-constexpr const char *PHYSICS_LOG_DIR = "logs";
+constexpr const char* PHYSICS_LOG_DIR = "logs";
 
 void ensureLogDirectoryExists() {
   static bool initialized = false;
@@ -142,17 +141,17 @@ void ensureLogDirectoryExists() {
 }
 
 // Generate a single timestamp for all log files in this simulation run
-const std::string &getLogTimestamp() {
+const std::string& getLogTimestamp() {
   static const std::string timestamp = []() {
     auto now = std::chrono::system_clock::now();
     std::time_t time_now = std::chrono::system_clock::to_time_t(now);
     std::tm tm_buf;
 #if defined(_WIN32)
     localtime_s(&tm_buf, &time_now);
-    std::tm *tm_ptr = &tm_buf;
+    std::tm* tm_ptr = &tm_buf;
 #else
     localtime_r(&time_now, &tm_buf);
-    std::tm *tm_ptr = &tm_buf;
+    std::tm* tm_ptr = &tm_buf;
 #endif
     std::ostringstream oss;
     oss << std::put_time(tm_ptr, "%Y%m%d-%H%M%S");
@@ -169,7 +168,7 @@ std::string makePhysicsLogFilename() {
   return log_path.string();
 }
 
-std::ofstream &intervalLogStream() {
+std::ofstream& intervalLogStream() {
   static const std::string log_filename = []() {
     std::string base_filename = makePhysicsLogFilename();
     std::filesystem::path base_path = base_filename;
@@ -180,7 +179,7 @@ std::ofstream &intervalLogStream() {
   return log_file;
 }
 
-std::ofstream &physicsDetailedLogStream() {
+std::ofstream& physicsDetailedLogStream() {
   static const std::string detailed_filename = []() {
     std::string base_filename = makePhysicsLogFilename();
     std::filesystem::path base_path = base_filename;
@@ -192,14 +191,14 @@ std::ofstream &physicsDetailedLogStream() {
   return detailed_log;
 }
 
-void writeAllParticleLog(const std::string &text) {
-  auto &stream = intervalLogStream();
+void writeAllParticleLog(const std::string& text) {
+  auto& stream = intervalLogStream();
   if (!stream.is_open()) return;
   stream << text;
   stream.flush();
 }
 
-const std::filesystem::path &particleLogBaseDir() {
+const std::filesystem::path& particleLogBaseDir() {
   static const std::filesystem::path dir = []() {
     ensureLogDirectoryExists();
     std::filesystem::path particle_dir = std::filesystem::path(PHYSICS_LOG_DIR) / "particles";
@@ -210,7 +209,7 @@ const std::filesystem::path &particleLogBaseDir() {
   return dir;
 }
 
-std::ofstream &perParticleLogStream(const Particle &particle) {
+std::ofstream& perParticleLogStream(const Particle& particle) {
   static std::vector<std::ofstream> streams;
   static std::vector<bool> stream_initialized;
 
@@ -231,7 +230,7 @@ std::ofstream &perParticleLogStream(const Particle &particle) {
   return streams[idx];
 }
 
-std::ofstream &perParticleDetailLogStream(const Particle &particle) {
+std::ofstream& perParticleDetailLogStream(const Particle& particle) {
   static std::vector<std::ofstream> detail_streams;
   static std::vector<bool> detail_stream_initialized;
 
@@ -264,7 +263,7 @@ void appendLines(std::string append_text) {
   file_line_g << append_text;
 }
 
-void logParticleHeader(const Particle &pa, size_t idx) {
+void logParticleHeader(const Particle& pa, size_t idx) {
   // Add newline every 4 particles for readability
   if (idx % 4 == 0 && idx != 0) {
     file_line_g << "\n";
@@ -278,8 +277,8 @@ void logParticleHeader(const Particle &pa, size_t idx) {
   appendLines(header.str());
 }
 
-void logForces(const Particle &pa, bool show_vec_details) {
-  auto append_force_entry = [&](const std::string &label, const Vec3 &vec, bool log_vec_to_file = true) -> double {
+void logForces(const Particle& pa, bool show_vec_details) {
+  auto append_force_entry = [&](const std::string& label, const Vec3& vec, bool log_vec_to_file = true) -> double {
     double vec_len = magnitude(vec);
     std::string len_str = format_exp(vec_len);
     file_line_g << " " << label << " " << len_str;
@@ -318,20 +317,19 @@ void logForces(const Particle &pa, bool show_vec_details) {
   // Log magnetic force details
   append_force_entry("🧲", pa.dipole_dipole_force_log);
   append_force_entry("dimo", pa.dipole_with_moving_charge_forces_log, false);  // Magnitude only
-  append_force_entry("🏃", pa.lorentz_force_log, false);  // Magnitude only
+  append_force_entry("🏃", pa.lorentz_force_log, false);                       // Magnitude only
 }
 
-void logPosAndRadius(const Particle &pa) {
+void logPosAndRadius(const Particle& pa) {
   std::ostringstream pos_vel_stream;
-  pos_vel_stream << std::scientific
-                 << "  🏎️ " << std::setprecision(2) << format_exp(magnitude(pa.vel))
+  pos_vel_stream << std::scientific << "  🏎️ " << std::setprecision(2) << format_exp(magnitude(pa.vel))
                  << (pa.precision_loss_since_last_log ? " ε" : "  ");
 
   appendLines(pos_vel_stream.str());
 }
 
-void logEnergy(Particle &pa, size_t idx, SimContext &ctx, double &total_ke, double &total_pe,
-               double &total_energy, double &curr_highest_energy, size_t &curr_highest_energy_idx) {
+void logEnergy(Particle& pa, size_t idx, SimContext& ctx, double& total_ke, double& total_pe, double& total_energy,
+               double& curr_highest_energy, size_t& curr_highest_energy_idx) {
   // Calculate angular momentum in units of ℏ (using relativistic momentum)
   float planck = calcAngularMomentumInPlanckUnits(pa.momentum, pa.pos);
 
@@ -358,8 +356,8 @@ void logEnergy(Particle &pa, size_t idx, SimContext &ctx, double &total_ke, doub
 
   // Check if total_ke became NaN after accumulation
   if (std::isnan(total_ke) && !std::isnan(ke)) {
-    std::cerr << "\n\n*** ERROR: total_ke became NaN after adding particle " << pa.short_name
-              << " (index " << idx << ") ***\n";
+    std::cerr << "\n\n*** ERROR: total_ke became NaN after adding particle " << pa.short_name << " (index " << idx
+              << ") ***\n";
     std::cerr << "    KE for this particle: " << ke << "\n";
     std::cerr << "    Stopping simulation.\n\n" << std::flush;
 
@@ -393,8 +391,7 @@ void logEnergy(Particle &pa, size_t idx, SimContext &ctx, double &total_ke, doub
   pa.clamped = false;
 }
 
-void logParticleProximity(const Particle &pa, size_t idx, SimContext &ctx, size_t prev_highest_energy_idx,
-                          int n_logs) {
+void logParticleProximity(const Particle& pa, size_t idx, SimContext& ctx, size_t prev_highest_energy_idx, int n_logs) {
   // Use pre-calculated nearest neighbor data from physics thread
   size_t nearest_idx = pa.nearest_neighbor_idx;
   double min_dist_sq = pa.nearest_neighbor_dist_sq_log;  // Use logging version to avoid race condition
@@ -423,7 +420,7 @@ void logParticleProximity(const Particle &pa, size_t idx, SimContext &ctx, size_
 
   // If particles are closer than ESCAPE_VEL_LOG_THRESHOLD, log escape velocity statistics
   if (distance < ESCAPE_VEL_LOG_THRESHOLD) {
-    const Particle &neighbor = ctx.particles[nearest_idx];
+    const Particle& neighbor = ctx.particles[nearest_idx];
 
     // Calculate escape velocity statistics using shared helper function
     double force_mag = magnitude(pa.total_force);
@@ -438,8 +435,8 @@ void logParticleProximity(const Particle &pa, size_t idx, SimContext &ctx, size_
     // Log escape statistics
     std::ostringstream esc_vel_info;
     esc_vel_info << "  KE " << std::scientific << std::setprecision(2) << esc.KE_rel << "  PE " << esc.PE_eff
-                 << "  v r " << esc.v_relative << " (" << std::fixed << std::setprecision(3)
-                 << (esc.v_relative / C) << "c)"
+                 << "  v r " << esc.v_relative << " (" << std::fixed << std::setprecision(3) << (esc.v_relative / C)
+                 << "c)"
                  << "  ratio " << std::setprecision(1) << esc.energy_ratio << (esc.can_escape ? " ✓ESC " : " BOUND");
     appendLines(esc_vel_info.str());
   }
@@ -447,8 +444,8 @@ void logParticleProximity(const Particle &pa, size_t idx, SimContext &ctx, size_
 }
 
 // Log simulation summary
-void logSummary(SimContext &ctx, int current_log_interval_ms, double total_ke, double total_pe,
-                double total_energy, int n_logs) {
+void logSummary(SimContext& ctx, int current_log_interval_ms, double total_ke, double total_pe, double total_energy,
+                int n_logs) {
   static int prev_detailed_logs = 0;
   static long prev_logged_step_count = 0;
 
@@ -493,10 +490,10 @@ void logSummary(SimContext &ctx, int current_log_interval_ms, double total_ke, d
   std::cout << summary_text << std::flush;
 }
 
-static ForcePairForLog force_pairs[8][8][2];
-static bool force_pairs_initialized[8][8] = {false};
-static double prev_total_force[8][8];
-static Vec3 prev_force_direction[8][8];
+static ParticleInteraction interaction_cache[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES][2];
+static bool interaction_cache_initialized[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES] = {};
+static double prev_total_force[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES];
+static Vec3 prev_force_direction[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES];
 
 struct ParticleForceChange {
   double force_change;
@@ -537,19 +534,19 @@ struct LogTriggers {
   }
 };
 
-void calcTotalForces(ForcePairForLog fp[2], ParticleForceResult forces[2]) {
+void calcTotalForces(ParticleInteraction interaction[2], ParticleForceResult forces[2]) {
   for (size_t i = 0; i < 2; i++) {
-    forces[i].lorentz_f = fp[i].me->charge * cross(fp[i].me->vel, fp[i].B_total_from_ot_at_me);
+    forces[i].lorentz_f = interaction[i].me->charge * cross(interaction[i].me->vel, interaction[i].B_total_from_ot_at_me);
     forces[i].total_f_vec =
-        fp[i].e_force_vec + fp[i].dip_dip_f_vec + fp[i].dipole_moving_charge_force + forces[i].lorentz_f;
+        interaction[i].e_force_vec + interaction[i].dip_dip_f_vec + interaction[i].dipole_moving_charge_force + forces[i].lorentz_f;
     forces[i].total_f_len = magnitude(forces[i].total_f_vec);
   }
 }
 
-void calcForceChanges(ForcePairForLog fp[2], ParticleForceResult forces[2], ParticleForceChange changes[2]) {
+void calcForceChanges(ParticleInteraction interaction[2], ParticleForceResult forces[2], ParticleForceChange changes[2]) {
   for (size_t i = 0; i < 2; i++) {
-    size_t idx1 = fp[i].idx1;
-    size_t idx2 = fp[i].idx2;
+    size_t idx1 = interaction[i].idx1;
+    size_t idx2 = interaction[i].idx2;
     double total_f_prev = prev_total_force[idx1][idx2];
     changes[i].force_change = ((forces[i].total_f_len - total_f_prev) / forces[i].total_f_len) * 100;
 
@@ -561,7 +558,8 @@ void calcForceChanges(ForcePairForLog fp[2], ParticleForceResult forces[2], Part
   }
 }
 
-bool shouldLog(ForcePairForLog fp[2], Thresh thresh[2], ParticleForceChange changes[2], SimContext *ctx, LogTriggers &triggers) {
+bool shouldLog(ParticleInteraction interaction[2], Thresh thresh[2], ParticleForceChange changes[2], SimContext* ctx,
+               LogTriggers& triggers) {
   static int continue_logging = 0;
   if (continue_logging > 0) {
     continue_logging -= 1;
@@ -578,17 +576,17 @@ bool shouldLog(ForcePairForLog fp[2], Thresh thresh[2], ParticleForceChange chan
   constexpr double CLOSE = 5 * FEMTOMETER;
 
   for (size_t i = 0; i < 2; i++) {
-    if (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold) {
+    if (thresh[i].reached_v_threshold && !interaction[i].me->has_logged_v_threshold) {
       triggers.velocity_threshold = true;
       continue_logging = 128;
       return true;
     }
-    if (thresh[i].exceeded_planck_threshold && !fp[i].me->has_logged_planck_threshold) {
+    if (thresh[i].exceeded_planck_threshold && !interaction[i].me->has_logged_planck_threshold) {
       triggers.planck_threshold = true;
       continue_logging = 128;
       return true;
     }
-    if (fp[i].dist < CLOSE) {
+    if (interaction[i].dist < CLOSE) {
       triggers.close_proximity = true;
       if (std::fabs(changes[i].force_change) > FORCE_CHANGE_THRESHOLD) {
         triggers.force_change = true;
@@ -606,40 +604,40 @@ bool shouldLog(ForcePairForLog fp[2], Thresh thresh[2], ParticleForceChange chan
   return false;
 }
 
-void formatThresholdWarnings(std::ostringstream &text, ForcePairForLog fp[2], Thresh thresh[2], SimContext *ctx) {
+void formatThresholdWarnings(std::ostringstream& text, ParticleInteraction interaction[2], Thresh thresh[2], SimContext* ctx) {
   for (size_t i = 0; i < 2; i++) {
-    if (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold) {
-      fp[i].me->has_logged_v_threshold = true;
+    if (thresh[i].reached_v_threshold && !interaction[i].me->has_logged_v_threshold) {
+      interaction[i].me->has_logged_v_threshold = true;
       ctx->request_interval_log.store(true);
       if (ctx->io_manager) ctx->io_manager->notify();
       std::ostringstream warning;
-      warning << "\n🚨 SPEED THRESHOLD: " << fp[i].me->short_name << " reached " << std::fixed
-              << std::setprecision(2) << (thresh[i].v_len / C * 100.0) << "% of speed of light"
+      warning << "\n🚨 SPEED THRESHOLD: " << interaction[i].me->short_name << " reached " << std::fixed << std::setprecision(2)
+              << (thresh[i].v_len / C * 100.0) << "% of speed of light"
               << " (v = " << std::scientific << std::setprecision(3) << thresh[i].v_len << " m/s)\n";
       text << warning.str();
-      writePerParticleDetailLog(warning.str(), *fp[i].me);
+      writePerParticleDetailLog(warning.str(), *interaction[i].me);
     }
-    if (thresh[i].exceeded_planck_threshold && !fp[i].me->has_logged_planck_threshold) {
-      fp[i].me->has_logged_planck_threshold = true;
+    if (thresh[i].exceeded_planck_threshold && !interaction[i].me->has_logged_planck_threshold) {
+      interaction[i].me->has_logged_planck_threshold = true;
       ctx->request_interval_log.store(true);
       if (ctx->io_manager) ctx->io_manager->notify();
       std::ostringstream warning;
-      warning << "\n⚛️  PLANCK THRESHOLD: " << fp[i].me->short_name << " exceeded quantum boundary (ℏ = "
-              << std::fixed << std::setprecision(1) << thresh[i].planck_energy << "%)\n";
+      warning << "\n⚛️  PLANCK THRESHOLD: " << interaction[i].me->short_name << " exceeded quantum boundary (ℏ = " << std::fixed
+              << std::setprecision(1) << thresh[i].planck_energy << "%)\n";
       text << warning.str();
-      writePerParticleDetailLog(warning.str(), *fp[i].me);
+      writePerParticleDetailLog(warning.str(), *interaction[i].me);
     }
   }
 }
 
-void formatDetailedPairLog(std::ostringstream &text, ForcePairForLog fp[2], ParticleForceResult forces[2],
-                           ParticleForceChange changes[2], Thresh thresh[2], const LogTriggers &triggers) {
+void formatDetailedPairLog(std::ostringstream& text, ParticleInteraction interaction[2], ParticleForceResult forces[2],
+                           ParticleForceChange changes[2], Thresh thresh[2], const LogTriggers& triggers) {
   using std::fixed;
   using std::noshowpos;
   using std::scientific;
-  using std::showpos;
   using std::setprecision;
   using std::setw;
+  using std::showpos;
 
   struct TempVars {
     double dist_trav;
@@ -648,36 +646,35 @@ void formatDetailedPairLog(std::ostringstream &text, ForcePairForLog fp[2], Part
   } t[2];
 
   for (size_t i = 0; i < 2; i++) {
-    t[i].dist_trav = fp[i].me->dist_traveled_prev_step;
-    t[i].q_perc = (fp[i].me->charge / E_CHARGE) * 100.0f;
-    t[i].force_pos_dot = dot(normalize(fp[i].me->pos), normalize(forces[i].total_f_vec));
+    t[i].dist_trav = interaction[i].me->dist_traveled_prev_step;
+    t[i].q_perc = (interaction[i].me->charge / E_CHARGE) * 100.0f;
+    t[i].force_pos_dot = dot(normalize(interaction[i].me->pos), normalize(forces[i].total_f_vec));
   }
 
   text.imbue(std::locale(""));
   text << triggers.formatPrefix();
 
-  text << fp[1].me->short_name << "↔" << fp[0].me->short_name << scientific << setprecision(3)
-       << enable_plain_vec_format << " 👣 " << fp[1].dist;
+  text << interaction[1].me->short_name << "↔" << interaction[0].me->short_name << scientific << setprecision(3)
+       << enable_plain_vec_format << " 👣 " << interaction[1].dist;
   for (int i = 1; i >= 0; i--) {
     text << " ∿" << setw(7) << fixed << setprecision(3) << t[i].q_perc << "  🏎️"
-         << (thresh[i].reached_v_threshold ? "🚀" : "") << setw(6) << (thresh[i].v_len / C)
-         << "  ℏ " << (thresh[i].exceeded_planck_threshold ? "⚛️" : "") << fixed << setw(6) << setprecision(0)
+         << (thresh[i].reached_v_threshold ? "🚀" : "") << setw(6) << (thresh[i].v_len / C) << "  ℏ "
+         << (thresh[i].exceeded_planck_threshold ? "⚛️" : "") << fixed << setw(6) << setprecision(0)
          << thresh[i].planck_energy;
   }
 
   for (int i = 1; i >= 0; i--) {
-    text << "  " << fp[i].me->short_name << scientific << setprecision(3) << " 💪" << forces[i].total_f_len
-         << "  Δ∠" << (std::fabs(changes[i].angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "")
-         << fixed << setw(5) << changes[i].angle_change_deg << " °  ∠ " << fixed << showpos << t[i].force_pos_dot
-         << noshowpos;
+    text << "  " << interaction[i].me->short_name << scientific << setprecision(3) << " 💪" << forces[i].total_f_len << "  Δ∠"
+         << (std::fabs(changes[i].angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "") << fixed << setw(5)
+         << changes[i].angle_change_deg << " °  ∠ " << fixed << showpos << t[i].force_pos_dot << noshowpos;
   }
-  text << scientific << "  🧲" << magnitude(fp[1].dip_dip_f_vec) << "  ⚡ " << magnitude(fp[1].e_force_vec) << "  Dimo "
-       << magnitude(fp[1].dipole_moving_charge_force) << " " << magnitude(fp[0].dipole_moving_charge_force)
-       << "  🏃" << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f);
+  text << scientific << "  🧲" << magnitude(interaction[1].dip_dip_f_vec) << "  ⚡ " << magnitude(interaction[1].e_force_vec) << "  Dimo "
+       << magnitude(interaction[1].dipole_moving_charge_force) << " " << magnitude(interaction[0].dipole_moving_charge_force) << "  🏃"
+       << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f);
 }
 
-std::string formatPerParticleLog(SimContext *ctx, ForcePairForLog fp, ParticleForceResult force,
-                                 ParticleForceChange change, Thresh thresh, const LogTriggers &triggers) {
+std::string formatPerParticleLog(SimContext* ctx, ParticleInteraction interaction, ParticleForceResult force,
+                                 ParticleForceChange change, Thresh thresh, const LogTriggers& triggers) {
   using std::fixed;
   using std::noshowpos;
   using std::scientific;
@@ -685,27 +682,27 @@ std::string formatPerParticleLog(SimContext *ctx, ForcePairForLog fp, ParticleFo
   using std::setw;
   using std::showpos;
 
-  double force_pos_dot = dot(normalize(fp.me->pos), normalize(force.total_f_vec));
-  Vec3 r_me_to_ot = normalize(fp.ot->pos - fp.me->pos);
+  double force_pos_dot = dot(normalize(interaction.me->pos), normalize(force.total_f_vec));
+  Vec3 r_me_to_ot = normalize(interaction.ot->pos - interaction.me->pos);
 
   std::ostringstream text;
   text.imbue(std::locale(""));
   text << triggers.formatPrefix();
 
-  text << fp.me->short_name << "↔" << fp.ot->short_name << scientific << setprecision(3) << enable_plain_vec_format
-       << " 👣 " << fp.dist << " ∿" << setw(7) << fixed << ((fp.me->charge / E_CHARGE) * 100.0f) << "  🏎️"
+  text << interaction.me->short_name << "↔" << interaction.ot->short_name << scientific << setprecision(3) << enable_plain_vec_format
+       << " 👣 " << interaction.dist << " ∿" << setw(7) << fixed << ((interaction.me->charge / E_CHARGE) * 100.0f) << "  🏎️"
        << (thresh.reached_v_threshold ? "🚀" : "") << setw(6) << setprecision(1) << (thresh.v_len / C) << scientific
-       << " ⮕" << fp.me->vel << "  ℏ " << (thresh.exceeded_planck_threshold ? "⚛️" : "") << fixed << setw(6)
+       << " ⮕" << interaction.me->vel << "  ℏ " << (thresh.exceeded_planck_threshold ? "⚛️" : "") << fixed << setw(6)
        << setprecision(0) << thresh.planck_energy << scientific << setprecision(3) << enable_plain_vec_format << "  r "
-       << magnitude(fp.me->pos) << " ⮕" << fp.me->pos << setprecision(3) << "  💪" << force.total_f_len << " ⮕ "
+       << magnitude(interaction.me->pos) << " ⮕" << interaction.me->pos << setprecision(3) << "  💪" << force.total_f_len << " ⮕ "
        << force.total_f_vec << "  Δ% " << (std::fabs(change.force_change) > FORCE_CHANGE_THRESHOLD ? "📊" : "") << fixed
        << setw(6) << setprecision(2) << change.force_change << "  Δ∠"
        << (std::fabs(change.angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "") << fixed << setw(5)
        << change.angle_change_deg << " °"
        << "  ∠ " << fixed << showpos << force_pos_dot << noshowpos << scientific << setprecision(3) << "  🧲"
-       << magnitude(fp.dip_dip_f_vec) << scientific << setprecision(2) << "  ⚡ " << magnitude(fp.e_force_vec)
-       << "  Dimo " << magnitude(fp.dipole_moving_charge_force) << " ⮕" << fp.dipole_moving_charge_force << "  🏃"
-       << magnitude(force.lorentz_f) << setprecision(1) << "  μ⮕" << (fp.me->magnet_dir * fp.me->magnet_strength)
+       << magnitude(interaction.dip_dip_f_vec) << scientific << setprecision(2) << "  ⚡ " << magnitude(interaction.e_force_vec)
+       << "  Dimo " << magnitude(interaction.dipole_moving_charge_force) << " ⮕" << interaction.dipole_moving_charge_force << "  🏃"
+       << magnitude(force.lorentz_f) << setprecision(1) << "  μ⮕" << (interaction.me->magnet_dir * interaction.me->magnet_strength)
        << "  r̂⮕" << r_me_to_ot << "  dt " << ctx->time_step_duration << "  " << std::setw(11) << ctx->n_time_steps;
 
   return text.str();
@@ -713,45 +710,45 @@ std::string formatPerParticleLog(SimContext *ctx, ForcePairForLog fp, ParticleFo
 
 static bool did_we_log_this_step = false;
 
-void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairForLog fp[2], ParticleForceResult forces[2]) {
+void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interaction[2], ParticleForceResult forces[2]) {
   using std::scientific;
   using std::setprecision;
   using std::setw;
 
-  calcTotalForces(fp, forces);
+  calcTotalForces(interaction, forces);
 
   ParticleForceChange changes[2];
   if (ctx->n_time_steps != 0) {
-    calcForceChanges(fp, forces, changes);
+    calcForceChanges(interaction, forces, changes);
   }
 
   bool thres_reach_1st_time = false;
   Thresh thresh[2];
   for (size_t i = 0; i < 2; i++) {
-    thresh[i].v_len = magnitude(fp[i].me->vel);
-    thresh[i].planck_energy = calcAngularMomentumInPlanckUnits(fp[i].me->momentum, fp[i].me->pos);
+    thresh[i].v_len = magnitude(interaction[i].me->vel);
+    thresh[i].planck_energy = calcAngularMomentumInPlanckUnits(interaction[i].me->momentum, interaction[i].me->pos);
     constexpr double SPEED_THRESHOLD = 0.95 * C;
     constexpr float PLANCK_THRESHOLD = 50.0f;
     thresh[i].reached_v_threshold = thresh[i].v_len >= SPEED_THRESHOLD;
     thresh[i].exceeded_planck_threshold = thresh[i].planck_energy > PLANCK_THRESHOLD;
+    thres_reach_1st_time = thres_reach_1st_time || (thresh[i].reached_v_threshold && !interaction[i].me->has_logged_v_threshold);
     thres_reach_1st_time =
-        thres_reach_1st_time || (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold);
-    thres_reach_1st_time =
-        thres_reach_1st_time || (thresh[i].exceeded_planck_threshold && !fp[i].me->has_logged_planck_threshold);
+        thres_reach_1st_time || (thresh[i].exceeded_planck_threshold && !interaction[i].me->has_logged_planck_threshold);
   }
 
   LogTriggers triggers;
   constexpr int fast_interval_logging_rate = 500;
 
-  if (shouldLog(fp, thresh, changes, ctx, triggers)) {
+  if (shouldLog(interaction, thresh, changes, ctx, triggers)) {
     did_we_log_this_step = true;
-    ctx->screenshot_interval_ms.store(fast_interval_logging_rate);  // Increase interval logging when we do detail logging.
+    ctx->screenshot_interval_ms.store(
+        fast_interval_logging_rate);  // Increase interval logging when we do detail logging.
 
     std::ostringstream text;
-    formatThresholdWarnings(text, fp, thresh, ctx);
-    formatDetailedPairLog(text, fp, forces, changes, thresh, triggers);
+    formatThresholdWarnings(text, interaction, thresh, ctx);
+    formatDetailedPairLog(text, interaction, forces, changes, thresh, triggers);
 
-    EscapeVelocityStats esc = calcEscapeVelocityStats(*fp[0].me, *fp[1].me, fp[0].dist, forces[0].total_f_len);
+    EscapeVelocityStats esc = calcEscapeVelocityStats(*interaction[0].me, *interaction[1].me, interaction[0].dist, forces[0].total_f_len);
     std::ostringstream esc_text;
     esc_text << scientific << setprecision(2) << "  KE " << esc.KE_rel << "  PE " << esc.PE_eff << "  KE/PE "
              << std::fixed << setprecision(1) << esc.energy_ratio << (esc.can_escape ? " ✓" : " ✗") << "   dt "
@@ -765,9 +762,9 @@ void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairForLog fp[2], Partic
     }
 
     for (size_t i = 0; i < 2; i++) {
-      std::string p_info = formatPerParticleLog(ctx, fp[i], forces[i], changes[i], thresh[i], triggers);
+      std::string p_info = formatPerParticleLog(ctx, interaction[i], forces[i], changes[i], thresh[i], triggers);
       p_info += esc_text.str();
-      writePerParticleDetailLog(p_info, *fp[i].me);
+      writePerParticleDetailLog(p_info, *interaction[i].me);
     }
   } else if (!did_we_log_this_step && ctx->screenshot_interval_ms <= fast_interval_logging_rate) {
     ctx->screenshot_interval_ms.store(1000);
@@ -776,45 +773,45 @@ void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairForLog fp[2], Partic
 
 }  // namespace
 
-ForcePairForLog *initAndGetForcePairings(size_t i, size_t j, Particle &p1, Particle &p2, double dist_len_safe,
-                                         const Vec3 &e_force_vec) {
-  ForcePairForLog *fp = force_pairs[i][j];
+ParticleInteraction* updateInteraction(size_t i, size_t j, Particle& p1, Particle& p2, double dist_len_safe,
+                                       const Vec3& e_force_vec) {
+  ParticleInteraction* interaction = interaction_cache[i][j];
 
-  if (!force_pairs_initialized[i][j]) {
-    fp[0].me = &p1;
-    fp[0].ot = &p2;
-    fp[1].me = &p2;
-    fp[1].ot = &p1;
-    fp[0].idx1 = i;
-    fp[0].idx2 = j;
-    fp[1].idx1 = j;
-    fp[1].idx2 = i;
-    force_pairs_initialized[i][j] = true;
+  if (!interaction_cache_initialized[i][j]) {
+    interaction[0].me = &p1;
+    interaction[0].ot = &p2;
+    interaction[1].me = &p2;
+    interaction[1].ot = &p1;
+    interaction[0].idx1 = i;
+    interaction[0].idx2 = j;
+    interaction[1].idx1 = j;
+    interaction[1].idx2 = i;
+    interaction_cache_initialized[i][j] = true;
   }
 
-  fp[0].dist = dist_len_safe;
-  fp[1].dist = dist_len_safe;
-  fp[0].e_force_vec = e_force_vec * -1;
-  fp[1].e_force_vec = e_force_vec;
+  interaction[0].dist = dist_len_safe;
+  interaction[1].dist = dist_len_safe;
+  interaction[0].e_force_vec = e_force_vec * -1;
+  interaction[1].e_force_vec = e_force_vec;
 
-  return fp;
+  return interaction;
 }
 
-void maybeLogPairDetails(SimContext *ctx, ForcePairForLog fp[2]) {
-  if (ctx->particles.size() > 8) return;
+void maybeLogPairDetails(SimContext* ctx, ParticleInteraction interaction[2]) {
+  if (ctx->particles.size() > MAX_CACHED_PARTICLES) return;
 
   ParticleForceResult forces[2];
   constexpr double INTERESTING_CLOSE_DISTANCE = 2e-14;
 
-  if (fp[0].dist < INTERESTING_CLOSE_DISTANCE || magnitude(fp[0].dip_dip_f_vec) > 1.0) {
-    maybeLogPairDetailsWhenClose(ctx, fp, forces);
+  if (interaction[0].dist < INTERESTING_CLOSE_DISTANCE || magnitude(interaction[0].dip_dip_f_vec) > 1.0) {
+    maybeLogPairDetailsWhenClose(ctx, interaction, forces);
   } else {
-    calcTotalForces(fp, forces);
+    calcTotalForces(interaction, forces);
   }
 
   for (size_t i = 0; i < 2; i++) {
-    size_t idx1 = fp[i].idx1;
-    size_t idx2 = fp[i].idx2;
+    size_t idx1 = interaction[i].idx1;
+    size_t idx2 = interaction[i].idx2;
     prev_total_force[idx1][idx2] = forces[i].total_f_len;
     prev_force_direction[idx1][idx2] = normalize(forces[i].total_f_vec);
   }
@@ -822,9 +819,9 @@ void maybeLogPairDetails(SimContext *ctx, ForcePairForLog fp[2]) {
 
 void resetDetailedLogState() { did_we_log_this_step = false; }
 
-static void writePhysicsDetailedLog(const std::string &text, SimContext &ctx) {
+static void writePhysicsDetailedLog(const std::string& text, SimContext& ctx) {
   ctx.num_detailed_file_logs += 1;  // Exit after 10K invocations to avoid filling up disk, in Hud.cpp
-  auto &stream = physicsDetailedLogStream();
+  auto& stream = physicsDetailedLogStream();
   if (!stream.is_open()) return;
   stream << text;
   stream.flush();
@@ -837,8 +834,8 @@ static void writePhysicsDetailedLog(const std::string &text, SimContext &ctx) {
   }
 }
 
-static void writePerParticleLog(const std::string &line, const Particle &particle) {
-  std::ofstream &stream = perParticleLogStream(particle);
+static void writePerParticleLog(const std::string& line, const Particle& particle) {
+  std::ofstream& stream = perParticleLogStream(particle);
   if (!stream.is_open()) {
     return;
   }
@@ -846,8 +843,8 @@ static void writePerParticleLog(const std::string &line, const Particle &particl
   stream.flush();
 }
 
-static void writePerParticleDetailLog(const std::string &line, const Particle &particle) {
-  std::ofstream &stream = perParticleDetailLogStream(particle);
+static void writePerParticleDetailLog(const std::string& line, const Particle& particle) {
+  std::ofstream& stream = perParticleDetailLogStream(particle);
   if (!stream.is_open()) {
     return;
   }
@@ -855,8 +852,8 @@ static void writePerParticleDetailLog(const std::string &line, const Particle &p
   stream.flush();
 }
 
-void logEnergyClamp(SimContext &ctx, const Particle &pa, double total_energy_before_clamp, double kinetic_energy,
-                    double potential_energy, const Vec3 &old_vel) {
+void logEnergyClamp(SimContext& ctx, const Particle& pa, double total_energy_before_clamp, double kinetic_energy,
+                    double potential_energy, const Vec3& old_vel) {
   std::ostringstream oss;
   oss << "\nclamp " << (pa.type == ELECTRON ? "E" : "P") << pa.index << std::scientific << std::setprecision(2)
       << " totalE " << total_energy_before_clamp << " KE " << kinetic_energy << " PE " << potential_energy << " limit "
@@ -873,9 +870,9 @@ void logEnergyClamp(SimContext &ctx, const Particle &pa, double total_energy_bef
 }
 
 // Invoked from RenderLoop.cpp every x seconds.  Logs particle state and summary.
-void intervalLogging(SimContext &ctx, int current_log_interval_ms) {
-  static int n_logs = 0;  // Used as an identifier to match logs from different destinations.
-  ctx.num_intermittent_logs += 1; // Destinations: console, general particle log, particle specific log, HUD display.
+void intervalLogging(SimContext& ctx, int current_log_interval_ms) {
+  static int n_logs = 0;           // Used as an identifier to match logs from different destinations.
+  ctx.num_intermittent_logs += 1;  // Destinations: console, general particle log, particle specific log, HUD display.
   double curr_highest_energy = 0.0;
   size_t curr_highest_energy_idx = 0;
   static size_t prev_highest_energy_idx = 0;
@@ -913,7 +910,7 @@ void intervalLogging(SimContext &ctx, int current_log_interval_ms) {
       continue;
     }
 
-    auto &pa = ctx.particles[i];
+    auto& pa = ctx.particles[i];
 
     logParticleHeader(pa, i);         // Log particle header (type, index, charge)
     logForces(pa, show_vec_details);  // Log forces (total, angles, Coulomb, magnetic)

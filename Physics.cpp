@@ -106,12 +106,12 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
   p1.e_force -= e_force_vec;
   p2.e_force += e_force_vec;
 
-  ForcePairForLog* fp;
-  if (ctx->particles.size() <= 8) {
-    // Get static force pairings array (initialized on first call, updated each timestep)
-    fp = initAndGetForcePairings(i, j, p1, p2, dist_len_safe, e_force_vec);
+  ParticleInteraction* interaction;
+  if (ctx->particles.size() <= MAX_CACHED_PARTICLES) {
+    // Get static interaction cache (initialized on first call, updated each timestep)
+    interaction = updateInteraction(i, j, p1, p2, dist_len_safe, e_force_vec);
   } else {
-    cout << "force pairing array handles up to max 8 particles.";
+    cout << "interaction cache handles up to max " << MAX_CACHED_PARTICLES << " particles.";
     triggerDebuggerBreak();
   }
 
@@ -164,11 +164,11 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
 
   Vec3 net_dipole_components = dipole_component_1 + dipole_component_2 + dipole_component_3 + dipole_component_4;
 
-  fp[1].dip_dip_f_vec = net_dipole_components * dipole_force_prefactor;
-  fp[0].dip_dip_f_vec = -1 * fp[1].dip_dip_f_vec;
+  interaction[1].dip_dip_f_vec = net_dipole_components * dipole_force_prefactor;
+  interaction[0].dip_dip_f_vec = -1 * interaction[1].dip_dip_f_vec;
 
-  p1.dipole_dipole_force += fp[0].dip_dip_f_vec;
-  p2.dipole_dipole_force += fp[1].dip_dip_f_vec;
+  p1.dipole_dipole_force += interaction[0].dip_dip_f_vec;
+  p2.dipole_dipole_force += interaction[1].dip_dip_f_vec;
 
   /*
       MAGNETIC INTERACTION 2 and 3 of 4: DIPOLE ↔ MOVING CHARGE B-FIELD
@@ -205,7 +205,7 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
   Vec3 mu2_cross_v1 = cross(p2_dipole_moment, p1.vel);
   double mu2_cross_v1_dot_rhat = dot(mu2_cross_v1, unit_dist_vec_from_p1_to_p2);
   double charge_field_coeff_p1 = K_MAGNETIC * p1.charge * inverse_softened_distance_cubed;
-  fp[1].dipole_moving_charge_force =
+  interaction[1].dipole_moving_charge_force =
       (mu2_cross_v1 - 3.0 * mu2_cross_v1_dot_rhat * unit_dist_vec_from_p1_to_p2) * charge_field_coeff_p1;
 
   // Force on p1's dipole from p2's moving charge B-field
@@ -213,11 +213,11 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
   Vec3 mu1_cross_v2 = cross(p1_dipole_moment, p2.vel);
   double mu1_cross_v2_dot_rhat = dot(mu1_cross_v2, unit_vec_from_p2_to_p1);
   double charge_field_coeff_p2 = K_MAGNETIC * p2.charge * inverse_softened_distance_cubed;
-  fp[0].dipole_moving_charge_force =
+  interaction[0].dipole_moving_charge_force =
       (mu1_cross_v2 - 3.0 * mu1_cross_v2_dot_rhat * unit_vec_from_p2_to_p1) * charge_field_coeff_p2;
 
-  p2.dipole_with_moving_charge_forces += fp[1].dipole_moving_charge_force;
-  p1.dipole_with_moving_charge_forces += fp[0].dipole_moving_charge_force;
+  p2.dipole_with_moving_charge_forces += interaction[1].dipole_moving_charge_force;
+  p1.dipole_with_moving_charge_forces += interaction[0].dipole_moving_charge_force;
 
   /*
       MAGNETIC INTERACTIONS 4 of 4: MOVING CHARGES ↔ MAGNETIC FIELDS
@@ -255,8 +255,8 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
       (K_MAGNETIC * p1.charge / dist_len_sq_safe) * cross(p1.vel, unit_dist_vec_from_p1_to_p2);
 
   // Total B-field at p2 from p1 (both dipole and moving charge contributions)
-  fp[1].B_total_from_ot_at_me = B_dipole_from_p1_at_p2 + B_biot_savart_from_p1_at_p2;
-  p2.B_field += fp[1].B_total_from_ot_at_me;
+  interaction[1].B_total_from_ot_at_me = B_dipole_from_p1_at_p2 + B_biot_savart_from_p1_at_p2;
+  p2.B_field += interaction[1].B_total_from_ot_at_me;
 
   // B-field at p1's location from p2's dipole
   double p2_moment_dot_rhat_at_p1 = dot(p2_dipole_moment, unit_vec_from_p2_to_p1);
@@ -269,8 +269,8 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
       (K_MAGNETIC * p2.charge / dist_len_sq_safe) * cross(p2.vel, unit_vec_from_p2_to_p1);
 
   // Total B-field at p1 from p2 (both dipole and moving charge contributions)
-  fp[0].B_total_from_ot_at_me = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
-  p1.B_field += fp[0].B_total_from_ot_at_me;
+  interaction[0].B_total_from_ot_at_me = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
+  p1.B_field += interaction[0].B_total_from_ot_at_me;
 
   // Track nearest neighbor for each particle (for escape velocity logging)
   if (distance_len_sq < p1.nearest_neighbor_dist_sq) {
@@ -283,7 +283,7 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
   }
 
   // Log details near singularities
-  maybeLogPairDetails(ctx, fp);
+  maybeLogPairDetails(ctx, interaction);
   return distance_len_sq;
 }
 
