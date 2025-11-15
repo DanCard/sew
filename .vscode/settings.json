@@ -5,7 +5,7 @@
   "editor.detectIndentation": false,
   "[cpp]": {
     "editor.tabSize": 2,
-    "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd"
+    "editor.defaultFormatter": "ms-vscode.cpptools"
   },
   "[c]": {
     "editor.tabSize": 2,

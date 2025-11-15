@@ -26,8 +26,8 @@
 #endif
 
 namespace {
-constexpr double CLAMP_TOTAL_ENERGY = 1e-9;  // Trial and error
-constexpr double R0_POTENTIAL_WELL = 9e-14;  // Inside this radius, potential energy is zero
+constexpr double CLAMP_TOTAL_ENERGY = 1e-9;             // Trial and error
+constexpr double R0_POTENTIAL_WELL = 9e-14;             // Inside this radius, potential energy is zero
 constexpr double BOHR_RADIUS = 5.29177210903e-11;       // meters
 constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 4;  // A cheat for digital errors of gaining energy.
 constexpr double DONT_ESCAPE_RADIUS_SQ = DONT_ESCAPE_RADIUS * DONT_ESCAPE_RADIUS;
@@ -42,9 +42,9 @@ void triggerDebuggerBreak() {
 #endif
 }
 
-void enforceEscapeRadius(SimContext &ctx) {
+void enforceEscapeRadius(SimContext& ctx) {
   for (size_t i = 0; i < ctx.particles.size(); ++i) {
-    auto &pa = ctx.particles[i];
+    auto& pa = ctx.particles[i];
     if (magnitude_sq(pa.pos) > DONT_ESCAPE_RADIUS_SQ) {
       std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Setting velocity to zero.  Was: " << pa.vel
                 << "\n";
@@ -86,7 +86,7 @@ void enforceEscapeRadius(SimContext &ctx) {
           - In calcPairForces: accumulate B-field contributions into pa.B_field
           - In calcEnergyForParticle: apply Lorentz force F = q(v × B_total)
 */
-double calcPairForces(Particle &p1, Particle &p2, SimContext *ctx, size_t i, size_t j) {
+double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, size_t j) {
   Vec3 dist_vec = p2.pos - p1.pos;
   double distance_len_sq = magnitude_sq(dist_vec);
 
@@ -106,7 +106,7 @@ double calcPairForces(Particle &p1, Particle &p2, SimContext *ctx, size_t i, siz
   p1.e_force -= e_force_vec;
   p2.e_force += e_force_vec;
 
-  ForcePairings *fp;
+  ForcePairForLog* fp;
   if (ctx->particles.size() <= 8) {
     // Get static force pairings array (initialized on first call, updated each timestep)
     fp = initAndGetForcePairings(i, j, p1, p2, dist_len_safe, e_force_vec);
@@ -287,15 +287,15 @@ double calcPairForces(Particle &p1, Particle &p2, SimContext *ctx, size_t i, siz
   return distance_len_sq;
 }
 
-void applyEnergyClamping(Particle &pa, SimContext &ctx) {
+void applyEnergyClamping(Particle& pa, SimContext& ctx) {
   return;
   if (pa.type == ELECTRON) {
-    // Relativistic energy calculations and clamping
-    double ke = calcRelativisticKineticEnergy(pa.momentum, pa.mass);
-    double total_energy = ke;
-    double pe = 0;
     double r = magnitude(pa.pos);
     if (r > R0_POTENTIAL_WELL) {
+      // Relativistic energy calculations and clamping
+      double ke = calcRelativisticKineticEnergy(pa.momentum, pa.mass);
+      double total_energy = ke;
+      double pe = 0;
       pe = (K_COULOMB * E_CHARGE * ctx.sum_of_proton_charges) * (1.0 / R0_POTENTIAL_WELL - 1.0 / r);
       total_energy += pe;
 
@@ -318,7 +318,7 @@ void applyEnergyClamping(Particle &pa, SimContext &ctx) {
   }
 }
 
-void calcEnergyForParticle(Particle &pa, SimContext &ctx, double dt) {
+void calcEnergyForParticle(Particle& pa, SimContext& ctx, double dt) {
   /*
       MAGNETIC INTERACTIONS part 4 (continued): Apply Lorentz Force
       =============================================================
@@ -457,10 +457,10 @@ void calcEnergyForParticle(Particle &pa, SimContext &ctx, double dt) {
 /**
  * Reset force accumulators and update particle properties for the next timestep
  */
-void prepareParticlesForTimestep(SimContext *ctx, double sim_time) {
+void prepareParticlesForTimestep(SimContext* ctx, double sim_time) {
   double current_phase = 0.0;
 
-  for (auto &pa : ctx->particles) {
+  for (auto& pa : ctx->particles) {
     pa.e_force = {0, 0, 0};
     pa.dipole_with_moving_charge_forces = {0, 0, 0};
     pa.e_force_from_elctrns = {0, 0, 0};
@@ -480,7 +480,7 @@ void prepareParticlesForTimestep(SimContext *ctx, double sim_time) {
  * Calculate all pairwise forces between particles
  * Returns the minimum distance squared and indices of closest pair
  */
-double calculateAllPairwiseForces(SimContext *ctx, size_t &closest_idx1, size_t &closest_idx2) {
+double calculateAllPairwiseForces(SimContext* ctx, size_t& closest_idx1, size_t& closest_idx2) {
   double min_dist_sq = std::numeric_limits<double>::max();
   closest_idx1 = 0;
   closest_idx2 = 0;
@@ -488,8 +488,8 @@ double calculateAllPairwiseForces(SimContext *ctx, size_t &closest_idx1, size_t 
 
   for (size_t i = 0; i < ctx->particles.size(); ++i) {
     for (size_t j = i + 1; j < ctx->particles.size(); ++j) {
-      auto &p1 = ctx->particles[i];
-      auto &p2 = ctx->particles[j];
+      auto& p1 = ctx->particles[i];
+      auto& p2 = ctx->particles[j];
       double distance_len_sq = calcPairForces(p1, p2, ctx, i, j);
       if (distance_len_sq < min_dist_sq) {
         min_dist_sq = distance_len_sq;
@@ -506,8 +506,7 @@ double calculateAllPairwiseForces(SimContext *ctx, size_t &closest_idx1, size_t 
  * Calculate adaptive timestep based on particle proximity and motion
  * Slows down simulation when particles are very close to improve accuracy
  */
-double calculateAdaptiveTimestep(SimContext *ctx, double min_dist_sq,
-                                  size_t closest_idx1, size_t closest_idx2) {
+double calculateAdaptiveTimestep(SimContext* ctx, double min_dist_sq, size_t closest_idx1, size_t closest_idx2) {
   double baseline_dt = ctx->baseline_time_step.load();
   double new_dt;
   bool is_proximity_slowed = false;
@@ -575,11 +574,9 @@ double calculateAdaptiveTimestep(SimContext *ctx, double min_dist_sq,
 
       std::cout << "⚠ PROXIMITY SLOWDOWN: " << ctx->particles[closest_idx1].short_name << "↔"
                 << ctx->particles[closest_idx2].short_name << " particles "
-                << (very_close ? "< 0.5 fm" : "< 5 fm and moving apart")
-                << " at " << std::scientific << std::setprecision(2) << min_dist << " m ("
-                << std::fixed << std::setprecision(2) << (min_dist * 1e15) << " fm)"
-                << (moving_apart ? " ➡" : " ⬅")
-                << " → dt reduced to " << std::scientific << new_dt << " s\n"
+                << (very_close ? "< 0.5 fm" : "< 5 fm and moving apart") << " at " << std::scientific
+                << std::setprecision(2) << min_dist << " m (" << std::fixed << std::setprecision(2) << (min_dist * 1e15)
+                << " fm)" << (moving_apart ? " ➡" : " ⬅") << " → dt reduced to " << std::scientific << new_dt << " s\n"
                 << std::flush;
       last_proximity_log_time = now;
     }
@@ -593,11 +590,9 @@ double calculateAdaptiveTimestep(SimContext *ctx, double min_dist_sq,
 
       std::cout << "✓ PROXIMITY SPEEDUP: " << ctx->particles[closest_idx1].short_name << "↔"
                 << ctx->particles[closest_idx2].short_name << " particles now "
-                << (moving_apart ? "> 5 fm" : "approaching")
-                << " at " << std::scientific << std::setprecision(2) << min_dist << " m ("
-                << std::fixed << std::setprecision(2) << (min_dist * 1e15) << " fm)"
-                << (moving_apart ? " ➡" : " ⬅")
-                << " → dt restored to " << std::scientific << new_dt << " s\n"
+                << (moving_apart ? "> 5 fm" : "approaching") << " at " << std::scientific << std::setprecision(2)
+                << min_dist << " m (" << std::fixed << std::setprecision(2) << (min_dist * 1e15) << " fm)"
+                << (moving_apart ? " ➡" : " ⬅") << " → dt restored to " << std::scientific << new_dt << " s\n"
                 << std::flush;
       last_proximity_log_time = now;
     }
@@ -609,7 +604,7 @@ double calculateAdaptiveTimestep(SimContext *ctx, double min_dist_sq,
 
 }  // namespace
 
-void physics_calc_thread(SimContext *ctx) {
+void physics_calc_thread(SimContext* ctx) {
   ctx->simulation_time = 0.0;
   while (ctx->run_physics_calc_thread) {
     double sim_time = ctx->simulation_time;
@@ -633,7 +628,7 @@ void physics_calc_thread(SimContext *ctx) {
 
     // Update particle positions and velocities
     for (size_t particle_idx = 0; particle_idx < ctx->particles.size(); ++particle_idx) {
-      auto &pa = ctx->particles[particle_idx];
+      auto& pa = ctx->particles[particle_idx];
       calcEnergyForParticle(pa, *ctx, new_dt);
     }
 

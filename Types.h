@@ -131,10 +131,10 @@ struct SimContext {
   std::atomic<bool> dynamic_logging_enabled{true};
   // Used when we want extra logging if particles are close
   std::atomic<double> min_particle_dist_sq{0.0};
-  std::atomic<size_t> closest_particle_idx1{
-      0};  // When particles are close we lower delta time to lower simulation error
-  std::atomic<size_t> closest_particle_idx2{
-      0};  // Simulation error occurs because of huge forces and particles moving fast.
+  // When particles are close we lower delta time to lower simulation error
+  std::atomic<size_t> closest_particle_idx1{0};
+  // Simulation error occurs because of huge forces and particles moving fast.
+  std::atomic<size_t> closest_particle_idx2{0};
   std::atomic<bool> is_proximity_slowed{false};         // True when timestep is reduced due to particle proximity
   std::atomic<bool> proximity_slowdown_enabled{false};  // Enable/disable proximity-based timestep adjustment
   std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
@@ -142,20 +142,20 @@ struct SimContext {
   std::atomic<int> current_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
   std::atomic<bool> show_source_force_lines{false};
   std::atomic<bool> should_save_error_screenshot{false};  // Set by physics thread when hitting error condition
-  std::atomic<bool> request_interval_log{false};  // Set by physics thread to trigger immediate interval log
+  std::atomic<bool> request_interval_log{false};          // Set by physics thread to trigger immediate interval log
   double sum_of_proton_charges;                           // Equals: num_electrons * E_CHARGE;
 
   // VTK UI state
-  vtkRenderer *renderer = nullptr;
-  vtkRenderWindow *render_window = nullptr;
-  vtkTextActor *fps_actor = nullptr;
-  vtkTextActor *dt_actor = nullptr;
-  vtkTextActor *steps_actor = nullptr;
-  vtkTextActor *controls_actor = nullptr;
-  vtkTextActor *perf_actor = nullptr;
-  vtkTextActor *intermittent_log_actor = nullptr;
-  vtkTimerLog *timer_log = nullptr;
-  IOManager *io_manager = nullptr;
+  vtkRenderer* renderer = nullptr;
+  vtkRenderWindow* render_window = nullptr;
+  vtkTextActor* fps_actor = nullptr;
+  vtkTextActor* dt_actor = nullptr;
+  vtkTextActor* steps_actor = nullptr;
+  vtkTextActor* controls_actor = nullptr;
+  vtkTextActor* perf_actor = nullptr;
+  vtkTextActor* intermittent_log_actor = nullptr;
+  vtkTimerLog* timer_log = nullptr;
+  IOManager* io_manager = nullptr;
 
   // Screenshot session
   std::string screenshot_session_dir;
@@ -188,7 +188,6 @@ struct SimContext {
   double proximity_camera_restore_distance = 1.0;
   Vec3 proximity_camera_smoothed_position{0.0, 0.0, 0.0};
   Vec3 proximity_camera_smoothed_focal{0.0, 0.0, 0.0};
-
 };
 
 // Global context (defined in main.cpp)

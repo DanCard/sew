@@ -19,6 +19,7 @@
 
 #include "Constants.h"
 #include "IOManager.h"
+#include "Physics.h"
 #include "Vector.h"
 
 constexpr double PLANCK = 1.054571817e-34;  // Joules per second
@@ -26,6 +27,27 @@ constexpr double PLANCK = 1.054571817e-34;  // Joules per second
 // To do: Make this variable based on number of particles.
 constexpr double R0_POTENTIAL_WELL = 9e-14;  // Like mgh , height is based on the radius of the planet.
 constexpr double CLAMP_TOTAL_ENERGY = 1e-9;  // Trial and error
+
+// Internal structures used only within LogPhysics.cpp
+struct EscapeVelocityStats {
+  double v_relative;
+  double KE_rel;
+  double PE_eff;
+  bool moving_apart;
+  bool can_escape;
+  double energy_ratio;
+};
+
+struct ParticleForceResult {
+  Vec3 lorentz_f;
+  Vec3 total_f_vec;
+  double total_f_len;
+};
+
+// Forward declarations for internal logging functions
+static void writePhysicsDetailedLog(const std::string &text, SimContext &ctx);
+static void writePerParticleLog(const std::string &line, const Particle &particle);
+static void writePerParticleDetailLog(const std::string &line, const Particle &particle);
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val) {
@@ -39,23 +61,6 @@ static std::string format_exp(double val) {
     }
   }
   return str;
-}
-
-/**
- * Calculate relativistic kinetic energy from momentum
- * KE = √(p²c² + m²c⁴) - mc²
- *
- * This is equivalent to KE = (γ - 1)mc² where γ = 1/√(1 - v²/c²), but uses momentum
- * directly, which is more efficient when momentum is already available.
- *
- * For relative motion calculations (escape velocity), use the velocity-based formula
- * KE = (γ - 1)μc² with reduced mass μ, calculated from relative velocity.
- */
-double calcRelativisticKineticEnergy(const Vec3 &momentum, double mass) {
-  double p_len_sq = magnitude_sq(momentum);
-  double rest_energy = mass * C * C;
-  double total_rel_energy = std::sqrt(p_len_sq * C * C + rest_energy * rest_energy);
-  return total_rel_energy - rest_energy;
 }
 
 /**
@@ -488,7 +493,7 @@ void logSummary(SimContext &ctx, int current_log_interval_ms, double total_ke, d
   std::cout << summary_text << std::flush;
 }
 
-static ForcePairings force_pairs[8][8][2];
+static ForcePairForLog force_pairs[8][8][2];
 static bool force_pairs_initialized[8][8] = {false};
 static double prev_total_force[8][8];
 static Vec3 prev_force_direction[8][8];
@@ -532,7 +537,7 @@ struct LogTriggers {
   }
 };
 
-void calcTotalForces(ForcePairings fp[2], ParticleForceResult forces[2]) {
+void calcTotalForces(ForcePairForLog fp[2], ParticleForceResult forces[2]) {
   for (size_t i = 0; i < 2; i++) {
     forces[i].lorentz_f = fp[i].me->charge * cross(fp[i].me->vel, fp[i].B_total_from_ot_at_me);
     forces[i].total_f_vec =
@@ -541,7 +546,7 @@ void calcTotalForces(ForcePairings fp[2], ParticleForceResult forces[2]) {
   }
 }
 
-void calcForceChanges(ForcePairings fp[2], ParticleForceResult forces[2], ParticleForceChange changes[2]) {
+void calcForceChanges(ForcePairForLog fp[2], ParticleForceResult forces[2], ParticleForceChange changes[2]) {
   for (size_t i = 0; i < 2; i++) {
     size_t idx1 = fp[i].idx1;
     size_t idx2 = fp[i].idx2;
@@ -556,8 +561,7 @@ void calcForceChanges(ForcePairings fp[2], ParticleForceResult forces[2], Partic
   }
 }
 
-bool shouldLogPairAnomalies(ForcePairings fp[2], Thresh thresh[2], ParticleForceChange changes[2], SimContext *ctx,
-                            LogTriggers &triggers) {
+bool shouldLog(ForcePairForLog fp[2], Thresh thresh[2], ParticleForceChange changes[2], SimContext *ctx, LogTriggers &triggers) {
   static int continue_logging = 0;
   if (continue_logging > 0) {
     continue_logging -= 1;
@@ -602,7 +606,7 @@ bool shouldLogPairAnomalies(ForcePairings fp[2], Thresh thresh[2], ParticleForce
   return false;
 }
 
-void formatThresholdWarnings(std::ostringstream &text, ForcePairings fp[2], Thresh thresh[2], SimContext *ctx) {
+void formatThresholdWarnings(std::ostringstream &text, ForcePairForLog fp[2], Thresh thresh[2], SimContext *ctx) {
   for (size_t i = 0; i < 2; i++) {
     if (thresh[i].reached_v_threshold && !fp[i].me->has_logged_v_threshold) {
       fp[i].me->has_logged_v_threshold = true;
@@ -628,7 +632,7 @@ void formatThresholdWarnings(std::ostringstream &text, ForcePairings fp[2], Thre
   }
 }
 
-void formatDetailedPairLog(std::ostringstream &text, ForcePairings fp[2], ParticleForceResult forces[2],
+void formatDetailedPairLog(std::ostringstream &text, ForcePairForLog fp[2], ParticleForceResult forces[2],
                            ParticleForceChange changes[2], Thresh thresh[2], const LogTriggers &triggers) {
   using std::fixed;
   using std::noshowpos;
@@ -672,7 +676,7 @@ void formatDetailedPairLog(std::ostringstream &text, ForcePairings fp[2], Partic
        << "  🏃" << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f);
 }
 
-std::string formatPerParticleLog(SimContext *ctx, ForcePairings fp, ParticleForceResult force,
+std::string formatPerParticleLog(SimContext *ctx, ForcePairForLog fp, ParticleForceResult force,
                                  ParticleForceChange change, Thresh thresh, const LogTriggers &triggers) {
   using std::fixed;
   using std::noshowpos;
@@ -709,7 +713,7 @@ std::string formatPerParticleLog(SimContext *ctx, ForcePairings fp, ParticleForc
 
 static bool did_we_log_this_step = false;
 
-void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairings fp[2], ParticleForceResult forces[2]) {
+void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairForLog fp[2], ParticleForceResult forces[2]) {
   using std::scientific;
   using std::setprecision;
   using std::setw;
@@ -737,11 +741,11 @@ void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairings fp[2], Particle
   }
 
   LogTriggers triggers;
-  bool should_log = shouldLogPairAnomalies(fp, thresh, changes, ctx, triggers);
+  constexpr int fast_interval_logging_rate = 500;
 
-  if (should_log) {
+  if (shouldLog(fp, thresh, changes, ctx, triggers)) {
     did_we_log_this_step = true;
-    ctx->screenshot_interval_ms.store(50);
+    ctx->screenshot_interval_ms.store(fast_interval_logging_rate);  // Increase interval logging when we do detail logging.
 
     std::ostringstream text;
     formatThresholdWarnings(text, fp, thresh, ctx);
@@ -765,16 +769,16 @@ void maybeLogPairDetailsWhenClose(SimContext *ctx, ForcePairings fp[2], Particle
       p_info += esc_text.str();
       writePerParticleDetailLog(p_info, *fp[i].me);
     }
-  } else if (!did_we_log_this_step && ctx->screenshot_interval_ms == 50) {
-    ctx->screenshot_interval_ms.store(800);
+  } else if (!did_we_log_this_step && ctx->screenshot_interval_ms <= fast_interval_logging_rate) {
+    ctx->screenshot_interval_ms.store(1000);
   }
 }
 
 }  // namespace
 
-ForcePairings *initAndGetForcePairings(size_t i, size_t j, Particle &p1, Particle &p2, double dist_len_safe,
-                                       const Vec3 &e_force_vec) {
-  ForcePairings *fp = force_pairs[i][j];
+ForcePairForLog *initAndGetForcePairings(size_t i, size_t j, Particle &p1, Particle &p2, double dist_len_safe,
+                                         const Vec3 &e_force_vec) {
+  ForcePairForLog *fp = force_pairs[i][j];
 
   if (!force_pairs_initialized[i][j]) {
     fp[0].me = &p1;
@@ -796,7 +800,7 @@ ForcePairings *initAndGetForcePairings(size_t i, size_t j, Particle &p1, Particl
   return fp;
 }
 
-void maybeLogPairDetails(SimContext *ctx, ForcePairings fp[2]) {
+void maybeLogPairDetails(SimContext *ctx, ForcePairForLog fp[2]) {
   if (ctx->particles.size() > 8) return;
 
   ParticleForceResult forces[2];
@@ -818,7 +822,7 @@ void maybeLogPairDetails(SimContext *ctx, ForcePairings fp[2]) {
 
 void resetDetailedLogState() { did_we_log_this_step = false; }
 
-void writePhysicsDetailedLog(const std::string &text, SimContext &ctx) {
+static void writePhysicsDetailedLog(const std::string &text, SimContext &ctx) {
   ctx.num_detailed_file_logs += 1;  // Exit after 10K invocations to avoid filling up disk, in Hud.cpp
   auto &stream = physicsDetailedLogStream();
   if (!stream.is_open()) return;
@@ -833,7 +837,7 @@ void writePhysicsDetailedLog(const std::string &text, SimContext &ctx) {
   }
 }
 
-void writePerParticleLog(const std::string &line, const Particle &particle) {
+static void writePerParticleLog(const std::string &line, const Particle &particle) {
   std::ofstream &stream = perParticleLogStream(particle);
   if (!stream.is_open()) {
     return;
@@ -842,7 +846,7 @@ void writePerParticleLog(const std::string &line, const Particle &particle) {
   stream.flush();
 }
 
-void writePerParticleDetailLog(const std::string &line, const Particle &particle) {
+static void writePerParticleDetailLog(const std::string &line, const Particle &particle) {
   std::ofstream &stream = perParticleDetailLogStream(particle);
   if (!stream.is_open()) {
     return;

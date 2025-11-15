@@ -184,3 +184,31 @@ If parallelization is needed in the future, consider:
 - GPU/CUDA for very large N (1000+ particles)
 - Particle count threshold before enabling OpenMP
 - Spatial domain decomposition to reduce synchronization
+
+## Transcription RAG Helper
+
+A lightweight retrieval-augmented lookup tool lives in `transcription_rag.py`. It chunks
+local transcription files (defaults to `*.txt` in the current directory) with a sliding
+window, builds TF-IDF vectors, and surfaces the most relevant snippets for a question.
+
+Typical usage:
+
+```bash
+# Ask a single question against Markdown transcripts stored in the repo root
+python transcription_rag.py --patterns "*.md" --ask "When is energy clamped?"
+
+# Interactive mode over `transcriptions/*.txt` recursively, showing the retrieved chunks
+python transcription_rag.py -d transcriptions -p "*.txt" --recursive --interactive --show-contexts
+```
+
+Key flags:
+
+- `-d/--directory`: folder that contains the transcription files (default: `.`)
+- `-p/--patterns`: one or more glob patterns to match files
+- `--chunk-size` and `--chunk-overlap`: control chunking granularity
+- `--top-k`: number of chunks returned per query (default: 3)
+- `--interactive`: start a REPL-style Q&A loop; use `--ask` for a single question
+- `--show-contexts`: print the supporting transcript excerpts after each answer
+
+The script prints a synthesized answer plus the supporting contexts (when requested),
+making it easy to feed the snippets into another LLM for full RAG workflows.
