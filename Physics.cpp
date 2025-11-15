@@ -480,7 +480,7 @@ void prepareParticlesForTimestep(SimContext* ctx, double sim_time) {
  * Calculate all pairwise forces between particles
  * Returns the minimum distance squared and indices of closest pair
  */
-double calculateAllPairwiseForces(SimContext* ctx, size_t& closest_idx1, size_t& closest_idx2) {
+double calcAllPairForces(SimContext* ctx, size_t& closest_idx1, size_t& closest_idx2) {
   double min_dist_sq = std::numeric_limits<double>::max();
   closest_idx1 = 0;
   closest_idx2 = 0;
@@ -615,7 +615,7 @@ void physics_calc_thread(SimContext* ctx) {
     // Calculate all pairwise forces and find closest pair
     size_t closest_idx1 = 0;
     size_t closest_idx2 = 0;
-    double min_dist_sq = calculateAllPairwiseForces(ctx, closest_idx1, closest_idx2);
+    double min_dist_sq = calcAllPairForces(ctx, closest_idx1, closest_idx2);
 
     // Store proximity data for logging system
     ctx->min_particle_dist_sq = min_dist_sq;
