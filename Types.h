@@ -81,10 +81,6 @@ struct Particle {
   bool precision_loss_prev_step =
       false;  // Per-step flag: Recalculated fresh each physics step, used by maybeLogPairDetails()
 
-  // Speed threshold tracking
-  bool has_logged_v_threshold = false;       // Track if we've logged reaching 90% speed of light
-  bool has_logged_planck_threshold = false;  // Track if we've logged exceeding Planck energy threshold (mvr/ℏ > 100)
-
   // Nearest neighbor tracking (for escape velocity logging)
   size_t nearest_neighbor_idx = 0;        // Index of nearest particle
   double nearest_neighbor_dist_sq = 0.0;  // Distance squared to nearest particle (working variable, not thread-safe)

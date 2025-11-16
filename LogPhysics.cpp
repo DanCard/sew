@@ -406,6 +406,14 @@ void logParticleProximity(const Particle& pa, SimContext& ctx, size_t prev_highe
   }
 }
 
+struct EnergyAccumulators {
+  double total_ke = 0.0;
+  double total_pe = 0.0;
+  double total_energy = 0.0;
+  double curr_highest_energy = 0.0;
+  size_t curr_highest_energy_idx = 0;
+};
+
 // Log simulation summary
 void logSummary(SimContext& ctx, int current_log_interval_ms, const EnergyAccumulators& energy, int n_logs) {
   static int prev_detailed_logs = 0;
@@ -465,14 +473,6 @@ struct LoggingScope {
   size_t closest_idx2;
 };
 
-struct EnergyAccumulators {
-  double total_ke = 0.0;
-  double total_pe = 0.0;
-  double total_energy = 0.0;
-  double curr_highest_energy = 0.0;
-  size_t curr_highest_energy_idx = 0;
-};
-
 LoggingScope determineLoggingScope(SimContext& ctx) {
   static auto last_full_log_time = std::chrono::steady_clock::now();
   auto now = std::chrono::steady_clock::now();
@@ -516,34 +516,6 @@ void logSingleParticle(Particle& pa, SimContext& ctx, EnergyAccumulators& energy
   cons_line_g.str("");
   file_line_g.clear();
   file_line_g.str("");
-}
-
-// ============================================================================
-// INTERVAL LOGGING MAIN FUNCTION
-// ============================================================================
-
-void intervalLogging(SimContext& ctx, int current_log_interval_ms) {
-  static int n_logs = 0;
-  static size_t prev_highest_energy_idx = 0;
-  ctx.num_intermittent_logs += 1;
-
-  EnergyAccumulators energy;
-  LoggingScope scope = determineLoggingScope(ctx);
-
-  // Log each particle's state
-  for (size_t i = 0; i < ctx.particles.size(); ++i) {
-    if (scope.log_only_closest_pair && i != scope.closest_idx1 && i != scope.closest_idx2) {
-      continue;
-    }
-
-    logSingleParticle(ctx.particles[i], ctx, energy, prev_highest_energy_idx);
-  }
-
-  prev_highest_energy_idx = energy.curr_highest_energy_idx;
-
-  if (!scope.log_only_closest_pair) {
-    logSummary(ctx, current_log_interval_ms, energy, n_logs);
-  }
 }
 
 // ============================================================================
@@ -620,7 +592,7 @@ void calcForceChanges(ParticleInteraction interaction[2], ParticleForceResult fo
   }
 }
 
-bool shouldLog(ParticleInteraction interaction[2], Thresh thresh[2], ParticleForceChange changes[2], SimContext* ctx,
+bool shouldLog(ParticleInteraction interaction[2], ParticleForceChange changes[2], SimContext* ctx,
                LogTriggers& triggers) {
   static int continue_logging = 0;
   if (continue_logging > 0) {
@@ -638,16 +610,6 @@ bool shouldLog(ParticleInteraction interaction[2], Thresh thresh[2], ParticleFor
   constexpr double CLOSE = 5 * FEMTOMETER;
 
   for (size_t i = 0; i < 2; i++) {
-    if (thresh[i].reached_v_threshold && !interaction[i].me->has_logged_v_threshold) {
-      triggers.velocity_threshold = true;
-      continue_logging = 128;
-      return true;
-    }
-    if (thresh[i].exceeded_planck_threshold && !interaction[i].me->has_logged_planck_threshold) {
-      triggers.planck_threshold = true;
-      continue_logging = 128;
-      return true;
-    }
     if (interaction[i].dist < CLOSE) {
       triggers.close_proximity = true;
       if (std::fabs(changes[i].force_change) > FORCE_CHANGE_THRESHOLD) {
@@ -664,34 +626,6 @@ bool shouldLog(ParticleInteraction interaction[2], Thresh thresh[2], ParticleFor
   }
 
   return false;
-}
-
-void formatThresholdWarnings(std::ostringstream& text, ParticleInteraction interaction[2], Thresh thresh[2],
-                             SimContext* ctx) {
-  for (size_t i = 0; i < 2; i++) {
-    if (thresh[i].reached_v_threshold && !interaction[i].me->has_logged_v_threshold) {
-      interaction[i].me->has_logged_v_threshold = true;
-      ctx->request_interval_log.store(true);
-      if (ctx->io_manager) ctx->io_manager->notify();
-      std::ostringstream warning;
-      warning << "\n🚨 SPEED THRESHOLD: " << interaction[i].me->short_name << " reached " << std::fixed
-              << std::setprecision(2) << (thresh[i].v_len / C * 100.0) << "% of speed of light"
-              << " (v = " << std::scientific << std::setprecision(3) << thresh[i].v_len << " m/s)\n";
-      text << warning.str();
-      writePerParticleDetailLog(warning.str(), *interaction[i].me);
-    }
-    if (thresh[i].exceeded_planck_threshold && !interaction[i].me->has_logged_planck_threshold) {
-      interaction[i].me->has_logged_planck_threshold = true;
-      ctx->request_interval_log.store(true);
-      if (ctx->io_manager) ctx->io_manager->notify();
-      std::ostringstream warning;
-      warning << "\n⚛️  PLANCK THRESHOLD: " << interaction[i].me->short_name
-              << " exceeded quantum boundary (ℏ = " << std::fixed << std::setprecision(1) << thresh[i].planck_energy
-              << "%)\n";
-      text << warning.str();
-      writePerParticleDetailLog(warning.str(), *interaction[i].me);
-    }
-  }
 }
 
 void formatDetailedPairLog(std::ostringstream& text, ParticleInteraction interaction[2], ParticleForceResult forces[2],
@@ -791,7 +725,6 @@ void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interacti
     calcForceChanges(interaction, forces, changes);
   }
 
-  bool thres_reach_1st_time = false;
   Thresh thresh[2];
   for (size_t i = 0; i < 2; i++) {
     thresh[i].v_len = magnitude(interaction[i].me->vel);
@@ -800,22 +733,17 @@ void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interacti
     constexpr float PLANCK_THRESHOLD = 50.0f;
     thresh[i].reached_v_threshold = thresh[i].v_len >= SPEED_THRESHOLD;
     thresh[i].exceeded_planck_threshold = thresh[i].planck_energy > PLANCK_THRESHOLD;
-    thres_reach_1st_time =
-        thres_reach_1st_time || (thresh[i].reached_v_threshold && !interaction[i].me->has_logged_v_threshold);
-    thres_reach_1st_time = thres_reach_1st_time ||
-                           (thresh[i].exceeded_planck_threshold && !interaction[i].me->has_logged_planck_threshold);
   }
 
   LogTriggers triggers;
   constexpr int fast_interval_logging_rate = 500;
 
-  if (shouldLog(interaction, thresh, changes, ctx, triggers)) {
+  if (shouldLog(interaction, changes, ctx, triggers)) {
     did_we_log_this_step = true;
     ctx->screenshot_interval_ms.store(
         fast_interval_logging_rate);  // Increase interval logging when we do detail logging.
 
     std::ostringstream text;
-    formatThresholdWarnings(text, interaction, thresh, ctx);
     formatDetailedPairLog(text, interaction, forces, changes, thresh, triggers);
 
     EscapeVelocityStats esc =
@@ -828,10 +756,6 @@ void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interacti
 
     writePhysicsDetailedLog(text.str(), *ctx);
 
-    if (thres_reach_1st_time) {
-      std::cout << text.str() << "\n";
-    }
-
     for (size_t i = 0; i < 2; i++) {
       std::string p_info = formatPerParticleLog(ctx, interaction[i], forces[i], changes[i], thresh[i], triggers);
       p_info += esc_text.str();
@@ -843,6 +767,39 @@ void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interacti
 }
 
 }  // namespace
+
+// ============================================================================
+// INTERVAL LOGGING MAIN FUNCTION (must be outside namespace for external linkage)
+// ============================================================================
+
+void intervalLogging(SimContext& ctx, int current_log_interval_ms) {
+  static int n_logs = 0;
+  static size_t prev_highest_energy_idx = 0;
+  ctx.num_intermittent_logs += 1;
+
+  EnergyAccumulators energy;
+  LoggingScope scope = determineLoggingScope(ctx);
+
+  // Log each particle's state
+  for (size_t i = 0; i < ctx.particles.size(); ++i) {
+    if (scope.log_only_closest_pair && i != scope.closest_idx1 && i != scope.closest_idx2) {
+      continue;
+    }
+
+    logSingleParticle(ctx.particles[i], ctx, energy, prev_highest_energy_idx);
+  }
+
+  prev_highest_energy_idx = energy.curr_highest_energy_idx;
+
+  if (!scope.log_only_closest_pair) {
+    logSummary(ctx, current_log_interval_ms, energy, n_logs);
+  }
+}
+
+// ============================================================================
+// DETAILED LOGGING PUBLIC API
+// (Per-timestep pair interaction logging when particles are close)
+// ============================================================================
 
 ParticleInteraction* updateInteraction(size_t i, size_t j, Particle& p1, Particle& p2, double dist_len_safe,
                                        const Vec3& e_force_vec) {

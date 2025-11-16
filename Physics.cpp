@@ -26,21 +26,28 @@
 #endif
 
 namespace {
-constexpr double CLAMP_TOTAL_ENERGY = 1e-9;             // Trial and error
-constexpr double R0_POTENTIAL_WELL = 9e-14;             // Inside this radius, potential energy is zero
-constexpr double BOHR_RADIUS = 5.29177210903e-11;       // meters
-constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 4;  // A cheat for digital errors of gaining energy.
+constexpr double CLAMP_TOTAL_ENERGY = 1e-9;              // Trial and error
+constexpr double R0_POTENTIAL_WELL = 9e-14;              // Inside this radius, potential energy is zero
+constexpr double BOHR_RADIUS = 5.29177210903e-11;        // meters
+constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 16;  // A cheat for digital errors of gaining energy.
 constexpr double DONT_ESCAPE_RADIUS_SQ = DONT_ESCAPE_RADIUS * DONT_ESCAPE_RADIUS;
-constexpr double OUTER_CLAMP_DIST = 2.0e-14;  // Outer ring distance
-constexpr double INNER_CLAMP_DIST = 5e-15;    // Inner ring distance
-constexpr double OUTER_CLAMP_RATIO = 1.0;     // Outer: no speed increase allowed
-constexpr double INNER_CLAMP_RATIO = 1.05;    // Inner: allow 5% speed increase
+
+struct RingConfig {
+  double distance;
+  double clamp_ratio;
+  const char* name;
+};
+
+constexpr RingConfig RINGS[] = {
+    {2.0e-15, 1.001, "INNER"},  // Ring 0: inner
+    {1.0e-14, 1.001, "OUTER"}   // Ring 1: outer
+};
+constexpr size_t NUM_RINGS = sizeof(RINGS) / sizeof(RINGS[0]);
 
 struct PairClampState {
-  bool outer_active = false;
-  double outer_entry_speed[2] = {0.0, 0.0};
-  bool inner_active = false;
-  double inner_entry_speed[2] = {0.0, 0.0};
+  bool ring_active[NUM_RINGS] = {};
+  double ring_entry_speed[NUM_RINGS][2] = {};
+  double ring_entry_dist[NUM_RINGS] = {};
 };
 
 static PairClampState pair_state[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES];
@@ -69,79 +76,70 @@ void enforceEscapeRadius(SimContext& ctx) {
 
 void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, double dist) {
   auto& state = pair_state[i][j];
-  bool inside_outer = dist < OUTER_CLAMP_DIST;
-  bool inside_inner = dist < INNER_CLAMP_DIST;
 
-  // --- OUTER RING (2e-14) ---
-  // Track entry to outer ring
-  if (inside_outer && !state.outer_active) {
-    state.outer_active = true;
-    state.outer_entry_speed[0] = magnitude(p1.vel);
-    state.outer_entry_speed[1] = magnitude(p2.vel);
-  }
+  // Process all rings from innermost to outermost
+  for (size_t ring_idx = 0; ring_idx < NUM_RINGS; ++ring_idx) {
+    const auto& ring = RINGS[ring_idx];
+    bool inside_ring = dist < ring.distance;
 
-  // Check exit from outer ring
-  if (!inside_outer && state.outer_active) {
-    state.outer_active = false;
-    double v1 = magnitude(p1.vel);
-    double v2 = magnitude(p2.vel);
-    double allowed1 = state.outer_entry_speed[0] * OUTER_CLAMP_RATIO;
-    double allowed2 = state.outer_entry_speed[1] * OUTER_CLAMP_RATIO;
-
-    // Clamp each particle independently if needed
-    if (v1 > allowed1 && allowed1 > 1e-6) {
-      // Direct calculation: p_new = m * v_allowed / sqrt(1 - v_allowed^2/c^2)
-      double gamma = 1.0 / std::sqrt(1.0 - (allowed1 * allowed1) / (C * C));
-      double p_new_mag = p1.mass * allowed1 * gamma;
-      double scale = p_new_mag / magnitude(p1.momentum);
-      p1.momentum = p1.momentum * scale;
-      p1.vel = p1.momentum * (C / std::sqrt(p1.mass * p1.mass * C * C + magnitude_sq(p1.momentum)));
-      std::cout << "⚡ OUTER Clamped p" << i << ": " << v1 << " → " << magnitude(p1.vel) << " m/s\n";
+    // Track entry to ring
+    if (inside_ring && !state.ring_active[ring_idx]) {
+      state.ring_active[ring_idx] = true;
+      state.ring_entry_speed[ring_idx][0] = magnitude(p1.vel);
+      state.ring_entry_speed[ring_idx][1] = magnitude(p2.vel);
+      state.ring_entry_dist[ring_idx] = dist;
     }
 
-    if (v2 > allowed2 && allowed2 > 1e-6) {
-      double gamma = 1.0 / std::sqrt(1.0 - (allowed2 * allowed2) / (C * C));
-      double p_new_mag = p2.mass * allowed2 * gamma;
-      double scale = p_new_mag / magnitude(p2.momentum);
-      p2.momentum = p2.momentum * scale;
-      p2.vel = p2.momentum * (C / std::sqrt(p2.mass * p2.mass * C * C + magnitude_sq(p2.momentum)));
-      std::cout << "⚡ OUTER Clamped p" << j << ": " << v2 << " → " << magnitude(p2.vel) << " m/s\n";
-    }
-  }
+    // Check exit from ring
+    if (!inside_ring && state.ring_active[ring_idx]) {
+      state.ring_active[ring_idx] = false;
 
-  // --- INNER RING (1e-14) ---
-  // Track entry to inner ring
-  if (inside_inner && !state.inner_active) {
-    state.inner_active = true;
-    state.inner_entry_speed[0] = magnitude(p1.vel);
-    state.inner_entry_speed[1] = magnitude(p2.vel);
-  }
+      std::ostringstream msg;
+      Particle* particles[] = {&p1, &p2};
 
-  // Check exit from inner ring
-  if (!inside_inner && state.inner_active) {
-    state.inner_active = false;
-    double v1 = magnitude(p1.vel);
-    double v2 = magnitude(p2.vel);
-    double allowed1 = state.inner_entry_speed[0] * INNER_CLAMP_RATIO;
-    double allowed2 = state.inner_entry_speed[1] * INNER_CLAMP_RATIO;
+      // Check both particles
+      for (size_t p_idx = 0; p_idx < 2; ++p_idx) {
+        Particle& p = *particles[p_idx];
+        double v_exit = magnitude(p.vel);
+        double allowed = state.ring_entry_speed[ring_idx][p_idx] * ring.clamp_ratio;
 
-    // Clamp each particle independently if needed
-    if (v1 > allowed1 && allowed1 > 1e-6) {
-      double gamma = 1.0 / std::sqrt(1.0 - (allowed1 * allowed1) / (C * C));
-      double p_new_mag = p1.mass * allowed1 * gamma;
-      double scale = p_new_mag / magnitude(p1.momentum);
-      p1.momentum = p1.momentum * scale;
-      p1.vel = p1.momentum * (C / std::sqrt(p1.mass * p1.mass * C * C + magnitude_sq(p1.momentum)));
-      std::cout << "⚡ INNER Clamped p" << i << ": " << v1 << " → " << magnitude(p1.vel) << " m/s\n";
-    }
+        double v_final = v_exit;
+        /*
+        The allowed > 1e-6 check prevents clamping when the entry speed is too low. Here's why:
+        The Issue:
+          If a particle enters the ring with very low velocity (near zero), then allowed is also near zero. Without the
+          safety check:
 
-    if (v2 > allowed2 && allowed2 > 1e-6) {
-      double gamma = 1.0 / std::sqrt(1.0 - (allowed2 * allowed2) / (C * C));
-      double p_new_mag = p2.mass * allowed2 * gamma;
-      double scale = p_new_mag / magnitude(p2.momentum);
-      p2.momentum = p2.momentum * scale;
-      p2.vel = p2.momentum * (C / std::sqrt(p2.mass * p2.mass * C * C + magnitude_sq(p2.momentum)));
-      std::cout << "⚡ INNER Clamped p" << j << ": " << v2 << " → " << magnitude(p2.vel) << " m/s\n";
+        Problem scenario:
+          1. Particle enters ring at v = 1e-10 m/s (essentially stationary)
+          2. allowed = 1e-10 × 1.001 = 1.001e-10 m/s
+          3. Particle gains energy from interaction, exits at v = 1e6 m/s
+          4. We'd clamp it back to 1.001e-10 m/s ❌
+
+          This would incorrectly freeze a particle that was legitimately? accelerated
+
+          The Fix:
+
+          if (v_exit > allowed && allowed > 1e-6) {
+
+          Only clamp if the entry speed was significant (> 1 μm/s). This ensures:
+          - ✅ We clamp particles that entered fast and gained energy
+          - ✅ We DON'T clamp particles that entered slowly/stationary
+          - ✅ Avoids numerical issues with near-zero velocities
+        */
+        if (v_exit > allowed && allowed > 1e-6) {
+          double gamma = 1.0 / std::sqrt(1.0 - (allowed * allowed) / (C * C));
+          double p_new_mag = p.mass * allowed * gamma;
+          double scale = p_new_mag / magnitude(p.momentum);
+          p.momentum = p.momentum * scale;
+          p.vel = p.momentum * (C / std::sqrt(p.mass * p.mass * C * C + magnitude_sq(p.momentum)));
+          v_final = magnitude(p.vel);
+        }
+        msg << p.short_name << " (enter:" << std::scientific << std::setprecision(2)
+            << state.ring_entry_speed[ring_idx][p_idx] << " exit:" << v_exit << " clamped:" << v_final << ") ";
+      }
+
+      std::cout << "⚡ " << ring.name << " ring @ " << state.ring_entry_dist[ring_idx] << "m: " << msg.str() << "\n";
     }
   }
 }
@@ -185,7 +183,7 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
   /*
       ELECTRIC FORCE (Coulomb force between instantaneous particle charges)
   */
-  // Ugly hack.  Would be nice if simulation could handle it with smaller values, or without.
+  // Hack.  Would be nice if simulation could handle it with smaller values, or without.
   constexpr double FORCE_SOFTENING_FACTOR_SQ = 1e-16 * 1e-16;
   double dist_len_sq_safe = distance_len_sq + FORCE_SOFTENING_FACTOR_SQ;
   double dist_len_safe = std::sqrt(dist_len_sq_safe);

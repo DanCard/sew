@@ -137,3 +137,4 @@ Core headers define interfaces, `.cpp` files implement them:
 - **RenderLoop.h/cpp**: Render timer callbacks and periodic logging
 - **SaveWindowGeometry.h/cpp**: Window position persistence
 - **main.cpp**: Application entry point
+- Do not add claude to git commit messages
