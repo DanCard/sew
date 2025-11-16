@@ -32,6 +32,7 @@ void printKeyboardShortcuts() {
       << "  f             : Toggle source force lines\n"
       << "  l             : Toggle dynamic periodic logging\n"
       << "  x             : Toggle proximity slowdown (timestep adjustment)\n"
+      << "  a             : Toggle proximity camera autofocus\n"
       << "  [             : Shorten log interval\n"
       << "  ]             : Lengthen log interval\n"
       << "  o             : Orbit camera around scene (10 second circle)\n"
@@ -231,14 +232,14 @@ void KeyPressInteractorStyle::OnKeyPress() {
     } else {
       std::cout << "\n>>> DYNAMIC PERIODIC LOGGING DISABLED <<<\n" << std::flush;
     }
-  } else if (key == "d") {
-    bool enabled = !context->log_vector_details_to_console.load();
-    context->log_vector_details_to_console = enabled;
-    std::cout << "\n>>> CONSOLE VECTOR DETAILS " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n" << std::flush;
   } else if (key == "x") {
     bool enabled = !context->proximity_slowdown_enabled.load();
     context->proximity_slowdown_enabled = enabled;
     std::cout << "\n>>> PROXIMITY SLOWDOWN " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n" << std::flush;
+  } else if (key == "a") {
+    bool enabled = !context->proximity_camera_enabled.load();
+    context->proximity_camera_enabled = enabled;
+    std::cout << "\n>>> PROXIMITY CAMERA AUTOFOCUS " << (enabled ? "ENABLED" : "DISABLED") << " <<<\n" << std::flush;
   } else if (key == "bracketleft") {
     double interval_ms = context->base_log_interval_ms.load();
     interval_ms /= LOG_INTERVAL_ADJUST_FACTOR;

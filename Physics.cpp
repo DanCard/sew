@@ -31,12 +31,16 @@ constexpr double R0_POTENTIAL_WELL = 9e-14;             // Inside this radius, p
 constexpr double BOHR_RADIUS = 5.29177210903e-11;       // meters
 constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 4;  // A cheat for digital errors of gaining energy.
 constexpr double DONT_ESCAPE_RADIUS_SQ = DONT_ESCAPE_RADIUS * DONT_ESCAPE_RADIUS;
-constexpr double IMPULSE_CLAMP_DIST = 2.0e-14;          // Track close approaches at this distance
-constexpr double IMPULSE_CLAMP_RATIO = 1.05;            // Allow 5% speed increase
+constexpr double OUTER_CLAMP_DIST = 2.0e-14;  // Outer ring distance
+constexpr double INNER_CLAMP_DIST = 5e-15;    // Inner ring distance
+constexpr double OUTER_CLAMP_RATIO = 1.0;     // Outer: no speed increase allowed
+constexpr double INNER_CLAMP_RATIO = 1.05;    // Inner: allow 5% speed increase
 
 struct PairClampState {
-  bool active = false;
-  double entry_speed[2] = {0.0, 0.0};
+  bool outer_active = false;
+  double outer_entry_speed[2] = {0.0, 0.0};
+  bool inner_active = false;
+  double inner_entry_speed[2] = {0.0, 0.0};
 };
 
 static PairClampState pair_state[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES];
@@ -65,23 +69,24 @@ void enforceEscapeRadius(SimContext& ctx) {
 
 void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, double dist) {
   auto& state = pair_state[i][j];
-  bool inside = dist < IMPULSE_CLAMP_DIST;
+  bool inside_outer = dist < OUTER_CLAMP_DIST;
+  bool inside_inner = dist < INNER_CLAMP_DIST;
 
-  // Track entry
-  if (inside && !state.active) {
-    state.active = true;
-    state.entry_speed[0] = magnitude(p1.vel);
-    state.entry_speed[1] = magnitude(p2.vel);
-    return;
+  // --- OUTER RING (2e-14) ---
+  // Track entry to outer ring
+  if (inside_outer && !state.outer_active) {
+    state.outer_active = true;
+    state.outer_entry_speed[0] = magnitude(p1.vel);
+    state.outer_entry_speed[1] = magnitude(p2.vel);
   }
 
-  // Check exit
-  if (!inside && state.active) {
-    state.active = false;
+  // Check exit from outer ring
+  if (!inside_outer && state.outer_active) {
+    state.outer_active = false;
     double v1 = magnitude(p1.vel);
     double v2 = magnitude(p2.vel);
-    double allowed1 = state.entry_speed[0] * IMPULSE_CLAMP_RATIO;
-    double allowed2 = state.entry_speed[1] * IMPULSE_CLAMP_RATIO;
+    double allowed1 = state.outer_entry_speed[0] * OUTER_CLAMP_RATIO;
+    double allowed2 = state.outer_entry_speed[1] * OUTER_CLAMP_RATIO;
 
     // Clamp each particle independently if needed
     if (v1 > allowed1 && allowed1 > 1e-6) {
@@ -91,7 +96,7 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
       double scale = p_new_mag / magnitude(p1.momentum);
       p1.momentum = p1.momentum * scale;
       p1.vel = p1.momentum * (C / std::sqrt(p1.mass * p1.mass * C * C + magnitude_sq(p1.momentum)));
-      std::cout << "⚡ Clamped p" << i << ": " << v1 << " → " << magnitude(p1.vel) << " m/s\n";
+      std::cout << "⚡ OUTER Clamped p" << i << ": " << v1 << " → " << magnitude(p1.vel) << " m/s\n";
     }
 
     if (v2 > allowed2 && allowed2 > 1e-6) {
@@ -100,7 +105,43 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
       double scale = p_new_mag / magnitude(p2.momentum);
       p2.momentum = p2.momentum * scale;
       p2.vel = p2.momentum * (C / std::sqrt(p2.mass * p2.mass * C * C + magnitude_sq(p2.momentum)));
-      std::cout << "⚡ Clamped p" << j << ": " << v2 << " → " << magnitude(p2.vel) << " m/s\n";
+      std::cout << "⚡ OUTER Clamped p" << j << ": " << v2 << " → " << magnitude(p2.vel) << " m/s\n";
+    }
+  }
+
+  // --- INNER RING (1e-14) ---
+  // Track entry to inner ring
+  if (inside_inner && !state.inner_active) {
+    state.inner_active = true;
+    state.inner_entry_speed[0] = magnitude(p1.vel);
+    state.inner_entry_speed[1] = magnitude(p2.vel);
+  }
+
+  // Check exit from inner ring
+  if (!inside_inner && state.inner_active) {
+    state.inner_active = false;
+    double v1 = magnitude(p1.vel);
+    double v2 = magnitude(p2.vel);
+    double allowed1 = state.inner_entry_speed[0] * INNER_CLAMP_RATIO;
+    double allowed2 = state.inner_entry_speed[1] * INNER_CLAMP_RATIO;
+
+    // Clamp each particle independently if needed
+    if (v1 > allowed1 && allowed1 > 1e-6) {
+      double gamma = 1.0 / std::sqrt(1.0 - (allowed1 * allowed1) / (C * C));
+      double p_new_mag = p1.mass * allowed1 * gamma;
+      double scale = p_new_mag / magnitude(p1.momentum);
+      p1.momentum = p1.momentum * scale;
+      p1.vel = p1.momentum * (C / std::sqrt(p1.mass * p1.mass * C * C + magnitude_sq(p1.momentum)));
+      std::cout << "⚡ INNER Clamped p" << i << ": " << v1 << " → " << magnitude(p1.vel) << " m/s\n";
+    }
+
+    if (v2 > allowed2 && allowed2 > 1e-6) {
+      double gamma = 1.0 / std::sqrt(1.0 - (allowed2 * allowed2) / (C * C));
+      double p_new_mag = p2.mass * allowed2 * gamma;
+      double scale = p_new_mag / magnitude(p2.momentum);
+      p2.momentum = p2.momentum * scale;
+      p2.vel = p2.momentum * (C / std::sqrt(p2.mass * p2.mass * C * C + magnitude_sq(p2.momentum)));
+      std::cout << "⚡ INNER Clamped p" << j << ": " << v2 << " → " << magnitude(p2.vel) << " m/s\n";
     }
   }
 }

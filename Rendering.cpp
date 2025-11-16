@@ -684,6 +684,26 @@ void UpdateCameraOrbit(vtkRenderer *renderer, SimContext &ctx) {
 }
 
 void UpdateProximityCameraFocus(SimContext &ctx) {
+  // Check if proximity camera is enabled
+  if (!ctx.proximity_camera_enabled.load()) {
+    // If it was active, restore the camera
+    if (ctx.proximity_camera_active) {
+      vtkRenderer *renderer = ctx.renderer;
+      vtkCamera *camera = renderer ? renderer->GetActiveCamera() : nullptr;
+      if (camera) {
+        camera->SetPosition(ctx.proximity_camera_restore_position[0], ctx.proximity_camera_restore_position[1],
+                            ctx.proximity_camera_restore_position[2]);
+        camera->SetFocalPoint(ctx.proximity_camera_restore_focal[0], ctx.proximity_camera_restore_focal[1],
+                              ctx.proximity_camera_restore_focal[2]);
+        camera->SetViewUp(ctx.proximity_camera_restore_view_up[0], ctx.proximity_camera_restore_view_up[1],
+                          ctx.proximity_camera_restore_view_up[2]);
+        renderer->ResetCameraClippingRange();
+      }
+      ctx.proximity_camera_active = false;
+    }
+    return;
+  }
+
   vtkRenderer *renderer = ctx.renderer;
   if (!renderer) {
     return;

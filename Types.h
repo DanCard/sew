@@ -138,7 +138,6 @@ struct SimContext {
   std::atomic<bool> is_proximity_slowed{false};         // True when timestep is reduced due to particle proximity
   std::atomic<bool> proximity_slowdown_enabled{false};  // Enable/disable proximity-based timestep adjustment
   std::atomic<double> base_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
-  std::atomic<bool> log_vector_details_to_console{false};
   std::atomic<int> current_log_interval_ms{DEFAULT_LOG_INTERVAL_MS};
   std::atomic<bool> show_source_force_lines{false};
   std::atomic<bool> should_save_error_screenshot{false};  // Set by physics thread when hitting error condition
@@ -180,6 +179,7 @@ struct SimContext {
   Vec3 orbit_focal_point{0.0, 0.0, 0.0};
   Vec3 orbit_view_up{0.0, 1.0, 0.0};
   // Auto-focus camera state when proximity slowdown is active
+  std::atomic<bool> proximity_camera_enabled{false};  // Toggle with 'a' key
   bool proximity_camera_active = false;
   Vec3 proximity_camera_restore_position{0.0, 0.0, 0.0};
   Vec3 proximity_camera_restore_focal{0.0, 0.0, 0.0};

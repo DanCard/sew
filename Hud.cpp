@@ -111,11 +111,10 @@ void updateUI(SimContext *ctx) {
   }
 
   std::string dyn_log_status = ctx->dynamic_logging_enabled ? "ON" : "OFF";
-  std::string vec_detail_status = ctx->log_vector_details_to_console ? "ON" : "OFF";
   std::string prox_slowdown_status = ctx->proximity_slowdown_enabled ? "ON" : "OFF";
   std::string controls_text = "Controls: P, G, Z, S(separate), O(orbit), L(DynLog:" + dyn_log_status +
-                              "), D(Vec:" + vec_detail_status + "), X(ProxSlow:" + prox_slowdown_status +
-                              "), Up/Down(dt), '['/']'(LogInt)\n"
+                              "), X(ProxSlow:" + prox_slowdown_status +
+                              "), A(AutoCam), F(forceLines), Up/Down(dt), '['/']'(LogInt)\n"
                               "\n"
                               "Force Lines: Total (white), Electric (lime green), Dipole+Moving-charge (yellow), "
                               "Dipole-only (pink), Lorentz (red)\n"
