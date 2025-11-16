@@ -30,15 +30,6 @@ constexpr double R0_POTENTIAL_WELL = 9e-14;  // Like mgh , height is based on th
 constexpr double CLAMP_TOTAL_ENERGY = 1e-9;  // Trial and error
 
 // Internal structures used only within LogPhysics.cpp
-struct EscapeVelocityStats {
-  double v_relative;
-  double KE_rel;
-  double PE_eff;
-  bool moving_apart;
-  bool can_escape;
-  double energy_ratio;
-};
-
 struct ParticleForceResult {
   Vec3 lorentz_f;
   Vec3 total_f_vec;
@@ -71,63 +62,6 @@ static std::string format_exp(double val) {
 float calcAngularMomentumInPlanckUnits(const Vec3& momentum, const Vec3& position) {
   double L = magnitude(momentum) * magnitude(position);
   return static_cast<float>((L / PLANCK) * 100.0);
-}
-
-/**
- * Calculate escape velocity statistics for a particle pair
- *
- * @param p1 First particle
- * @param p2 Second particle
- * @param distance Distance between particles (m)
- * @param force_mag Total force magnitude on p1 (N)
- * @return EscapeVelocityStats structure with all escape velocity data
- */
-EscapeVelocityStats calcEscapeVelocityStats(const Particle& p1, const Particle& p2, double distance, double force_mag) {
-  EscapeVelocityStats stats;
-  /*
-  For a particle to escape, its kinetic energy must equal (or exceed) the potential energy:
-  KE ≥ PE
-  (1/2)mv² ≥ ∫F dr
-
-  For a force that goes as F ~ 1/r² (like Coulomb force), the potential energy is:
-  PE = ∫F dr = ∫(k/r²)dr = k/r
-
-  Since F = k/r² at the current position, we have k = F·r², so:
-  PE = F·r²/r = F·r
-
-  Setting KE = PE: (1/2)mv² = F·r
-  Solving for v:   v_escape = sqrt(2·F·r/m)
-
-  Why Reduced Mass?
-  For a two-body problem (both particles moving), we use reduced mass μ = (m₁·m₂)/(m₁+m₂) because the
-  kinetic energy of the system in the center-of-mass frame is: KE_total = (1/2)μ·v_rel²
-  */
-
-  // Calculate relative velocity (for logging purposes)
-  Vec3 rel_vel = p1.vel - p2.vel;
-  stats.v_relative = magnitude(rel_vel);
-
-  // Calculate reduced mass: μ = (m1 * m2) / (m1 + m2)
-  double reduced_mass = (p1.mass * p2.mass) / (p1.mass + p2.mass);
-
-  // Calculate relativistic kinetic energy using momentum-based formula (more stable)
-  // Use relative momentum: p_rel = p1 - p2
-  // Then: KE = √(p_rel²c² + μ²c⁴) - μc²
-  Vec3 rel_momentum = p1.momentum - p2.momentum;
-  stats.KE_rel = calcRelativisticKineticEnergy(rel_momentum, reduced_mass);
-
-  // Calculate effective potential energy: PE = F·r
-  stats.PE_eff = force_mag * distance;
-
-  // Check if particles are moving apart
-  Vec3 rel_pos = p2.pos - p1.pos;  // Vector from p1 to p2
-  stats.moving_apart = dot(rel_vel, rel_pos) > 0.0;
-
-  // Can escape if KE >= PE AND moving apart
-  stats.can_escape = (stats.KE_rel >= stats.PE_eff) && stats.moving_apart;
-  stats.energy_ratio = stats.KE_rel / stats.PE_eff;
-
-  return stats;
 }
 
 namespace {
@@ -439,23 +373,6 @@ void logParticleProximity(const Particle& pa, SimContext& ctx, size_t prev_highe
   std::ostringstream log_count;
   log_count << " n" << std::setw(4) << n_logs;
   appendLines(log_count.str());
-
-  // If particles are closer than ESCAPE_VEL_LOG_THRESHOLD, log escape velocity statistics
-  if (distance < ESCAPE_VEL_LOG_THRESHOLD) {
-    const Particle& neighbor = ctx.particles[nearest_idx];
-
-    // Calculate escape velocity statistics using shared helper function
-    double force_mag = magnitude(pa.total_force);
-    EscapeVelocityStats esc = calcEscapeVelocityStats(pa, neighbor, distance, force_mag);
-
-    // Log escape statistics
-    std::ostringstream esc_vel_info;
-    esc_vel_info << "  KE " << std::scientific << std::setprecision(2) << esc.KE_rel << "  PE " << esc.PE_eff
-                 << "  v r " << esc.v_relative << " (" << std::fixed << std::setprecision(3) << (esc.v_relative / C)
-                 << "c)"
-                 << "  ratio " << std::setprecision(1) << esc.energy_ratio << (esc.can_escape ? " ✓ESC " : " BOUND");
-    appendLines(esc_vel_info.str());
-  }
 }
 
 struct EnergyAccumulators {
@@ -798,20 +715,13 @@ void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interacti
 
     std::ostringstream text;
     formatDetailedPairLog(text, interaction, forces, changes, thresh, triggers);
-
-    EscapeVelocityStats esc =
-        calcEscapeVelocityStats(*interaction[0].me, *interaction[1].me, interaction[0].dist, forces[0].total_f_len);
-    std::ostringstream esc_text;
-    esc_text << scientific << setprecision(2) << "  KE " << esc.KE_rel << "  PE " << esc.PE_eff << "  KE/PE "
-             << std::fixed << setprecision(1) << esc.energy_ratio << (esc.can_escape ? " ✓" : " ✗") << "   dt "
-             << scientific << ctx->time_step_duration << "  " << setw(11) << ctx->n_time_steps << "\n";
-    text << esc_text.str();
+    text << scientific << "   dt " << ctx->time_step_duration << "  " << setw(11) << ctx->n_time_steps << "\n";
 
     writePhysicsDetailedLog(text.str(), *ctx);
 
     for (size_t i = 0; i < 2; i++) {
       std::string p_info = formatPerParticleLog(ctx, interaction[i], forces[i], changes[i], thresh[i], triggers);
-      p_info += esc_text.str();
+      p_info += "   dt " + std::to_string(ctx->time_step_duration.load()) + "  " + std::to_string(ctx->n_time_steps.load()) + "\n";
       writePerParticleDetailLog(p_info, *interaction[i].me);
     }
   } else if (!did_we_log_this_step && ctx->screenshot_interval_ms <= fast_interval_logging_rate) {

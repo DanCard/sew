@@ -28,8 +28,7 @@ constexpr double F_PROTON = F_ELECTRON * (M_PROTON / M_ELECTRON);  // Hz
 constexpr double DEFAULT_TIME_STEP = 5e-29;                        // seconds
 constexpr double SLOW_TIME_STEP = DEFAULT_TIME_STEP * 0.1;         // Reduced timestep when particles are very close
 constexpr double EXTRA_LOGGING_PROXIMITY_THRESHOLD_SQ = 1e-14 * 1e-14;  // m^2
-constexpr double ESCAPE_VEL_LOG_THRESHOLD = 2e-14;  // m - Distance threshold for escape velocity logging
-constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = ESCAPE_VEL_LOG_THRESHOLD * ESCAPE_VEL_LOG_THRESHOLD;  // m^2
+constexpr double NO_EXTRA_LOGGING_SAFE_DISTANCE_SQ = 4e-28;  // m^2 - Distance threshold for disabling extra logging
 
 constexpr bool USE_HALF_WAVE_PHASE_OFFSETS = true;  // When true, seed particle phases at 0 or π instead of random.
 
