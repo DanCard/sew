@@ -339,12 +339,12 @@ void logEnergy(Particle& pa, SimContext& ctx, double& total_ke, double& total_pe
 
   std::ostringstream e_os;
   e_os << std::setprecision(2) << std::scientific << " ke " << ke << " pe " << pe << " te " << energy
-       << (pa.clamped ? " >" : "  ") << " ℏ " << std::fixed << std::setw(4) << std::setprecision(0) << planck
-       << std::scientific << std::setprecision(1);
+       << (pa.proximity_ring_clamped ? " >" : "  ") << " ℏ " << std::fixed << std::setw(4) << std::setprecision(0)
+       << planck << std::scientific << std::setprecision(1);
 
   file_line_g << e_os.str();
   cons_line_g << e_os.str();
-  pa.clamped = false;
+  pa.proximity_ring_clamped = false;
 }
 
 void logParticleProximity(const Particle& pa, SimContext& ctx, size_t prev_highest_energy_idx, int n_logs) {
@@ -478,7 +478,6 @@ void logSingleParticle(Particle& pa, SimContext& ctx, EnergyAccumulators& energy
 
   // Reset per-logging-interval variables
   pa.precision_loss_since_last_log = false;
-
 
   // Reset line text buffer
   cons_line_g.clear();
@@ -664,9 +663,9 @@ std::string formatPerParticleLog(SimContext* ctx, ParticleInteraction interactio
        << enable_plain_vec_format << " 👣 " << interaction.dist << " ∿" << setw(7) << fixed
        << ((interaction.me->charge / E_CHARGE) * 100.0f) << "  🏎️" << setw(6) << setprecision(1) << (thresh.v_len / C)
        << scientific << " ⮕" << interaction.me->vel << "  ℏ " << fixed << setw(6) << setprecision(0)
-       << thresh.planck_energy
-       << scientific << setprecision(3) << enable_plain_vec_format << "  r " << magnitude(interaction.me->pos) << " ⮕"
-       << interaction.me->pos << setprecision(3) << "  💪" << force.total_f_len << " ⮕ " << force.total_f_vec << "  Δ% "
+       << thresh.planck_energy << scientific << setprecision(3) << enable_plain_vec_format << "  r "
+       << magnitude(interaction.me->pos) << " ⮕" << interaction.me->pos << setprecision(3) << "  💪"
+       << force.total_f_len << " ⮕ " << force.total_f_vec << "  Δ% "
        << (std::fabs(change.force_change) > FORCE_CHANGE_THRESHOLD ? "📊" : "  ") << fixed << setw(6) << setprecision(2)
        << change.force_change << "  Δ∠"
        << (std::fabs(change.angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "  ") << fixed << setw(5)
@@ -719,7 +718,8 @@ void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interacti
 
     for (size_t i = 0; i < 2; i++) {
       std::string p_info = formatPerParticleLog(ctx, interaction[i], forces[i], changes[i], thresh[i], triggers);
-      p_info += "   dt " + std::to_string(ctx->time_step_duration.load()) + "  " + std::to_string(ctx->n_time_steps.load()) + "\n";
+      p_info += "   dt " + std::to_string(ctx->time_step_duration.load()) + "  " +
+                std::to_string(ctx->n_time_steps.load()) + "\n";
       writePerParticleDetailLog(p_info, *interaction[i].me);
     }
   } else if (!did_we_log_this_step && ctx->screenshot_interval_ms <= fast_interval_logging_rate) {

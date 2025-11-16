@@ -426,7 +426,7 @@ void applyEnergyClamping(Particle& pa, SimContext& ctx) {
           double p_mag_new = magnitude(pa.momentum);
           double denom = std::sqrt(pa.mass * pa.mass * C * C + p_mag_new * p_mag_new);
           pa.vel = pa.momentum * (C / denom);
-          pa.clamped = true;
+          pa.proximity_ring_clamped = true;
           logEnergyClamp(ctx, pa, total_energy, ke, pe, old_vel);
         }
       }
