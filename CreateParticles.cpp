@@ -200,7 +200,6 @@ static void createParticles(SimContext &ctx, size_t count, ParticleType type, st
     p.actor->SetUserTransform(p.actor_transform);
     p.actor->SetPosition(0.0, 0.0, 0.0);
     p.actor->SetScale(1.0, 1.0, 1.0);
-    p.align_actor_with_magnet = true;
     if (type == PROTON) {
       // Keep cones modestly elongated while capping overall size.
       p.actor_local_scale = {1.0, 1.0, 1.1};

@@ -53,7 +53,9 @@ struct Particle {
   Vec3 e_f_from_elctrns_for_vis{0, 0, 0};  // Set from above variable.  Doesn't get cleared.  Thread safe.
   Vec3 e_f_from_protons_for_vis{0, 0, 0};
 
+  // -----------------------------------------------------------------------
   // Below only used for logging.  Doesn't affect physics of the simulation.
+  // -----------------------------------------------------------------------
 
   Vec3 electric_force_log{0, 0, 0};  // Thread safe version that doesn't get cleared.
   Vec3 B_field_log{0, 0, 0};         // Used in updateMagnetDirectionForRender()
@@ -70,8 +72,8 @@ struct Particle {
   double nearest_neighbor_dist_sq;
   double nearest_neighbor_dist_sq_log;
   // We compare velocity when particles get close, and clamp the exit velocity to entry velocity.
-  bool proximity_ring_clamped = false;  // Did we lower the total energy?
-  bool trigger_detail_log = false;      // Trigger detailed logging after outer ring crossing
+  bool proximity_ring_clamped = false;
+  bool trigger_detail_log = false;  // Trigger detailed logging after outer ring crossing
 
   // Precision loss tracking (two separate flags with different lifecycles):
   // Sticky flag: Set when precision_loss_this_step occurs, only cleared by interval logger
@@ -86,7 +88,6 @@ struct Particle {
   // Non-uniform scale applied after orienting the actor; electrons widen in the dipole plane,
   // protons stretch along it.
   Vec3 actor_local_scale{1.0, 1.0, 1.0};
-  bool align_actor_with_magnet = false;
   vtkSmartPointer<vtkActor> electron_force_actor;
   vtkSmartPointer<vtkActor> proton_force_actor;
   vtkSmartPointer<vtkTransform> electron_force_transform;
@@ -105,5 +106,4 @@ struct Particle {
   vtkSmartPointer<vtkActor> moving_charge_force_actor;
   vtkSmartPointer<vtkTransform> moving_charge_force_transform;
   vtkSmartPointer<vtkBillboardTextActor3D> label_actor;
-  Vec3 prev_total_force{0, 0, 0};
 };

@@ -93,9 +93,59 @@ ParticleLabelState &particleLabelState() {
   return state;
 }
 
+bool updateParticleLabelVisibility() {
+  auto now = std::chrono::steady_clock::now();
+  auto &label_state = particleLabelState();
+  if (!label_state.initialized) {
+    label_state.initialized = true;
+    label_state.interval = PARTICLE_LABEL_INITIAL_FLASH_INTERVAL;
+    label_state.last_flash = now;
+    label_state.visible_until = now + PARTICLE_LABEL_FLASH_DURATION;
+    label_state.interval += PARTICLE_LABEL_INTERVAL_INCREMENT;
+  } else if (now - label_state.last_flash >= label_state.interval) {
+    label_state.last_flash = now;
+    label_state.visible_until = now + PARTICLE_LABEL_FLASH_DURATION;
+    label_state.interval += PARTICLE_LABEL_INTERVAL_INCREMENT;
+  }
+  return now <= label_state.visible_until;
+}
+
 Vec3 lerpVec3(const Vec3 &from, const Vec3 &to, double alpha) {
   alpha = std::clamp(alpha, 0.0, 1.0);
   return from * (1.0 - alpha) + to * alpha;
+}
+
+struct OrthonormalBasis {
+  Vec3 x_axis;
+  Vec3 y_axis;
+  Vec3 z_axis;
+};
+
+OrthonormalBasis buildBasisFromDirection(Vec3 dir) {
+  double dir_len = magnitude(dir);
+  if (dir_len < 1e-6 || !std::isfinite(dir_len)) {
+    dir = {0.0, 1.0, 0.0};
+    dir_len = 1.0;
+  }
+  Vec3 z_axis = dir / dir_len;
+  Vec3 ref = {0.0, 1.0, 0.0};
+  if (std::abs(dot(z_axis, ref)) > 0.98) {
+    ref = {1.0, 0.0, 0.0};
+  }
+  Vec3 x_axis = cross(ref, z_axis);
+  double x_len = magnitude(x_axis);
+  if (x_len < 1e-6 || !std::isfinite(x_len)) {
+    ref = {1.0, 0.0, 0.0};
+    x_axis = cross(ref, z_axis);
+    x_len = magnitude(x_axis);
+  }
+  if (x_len > 0.0 && std::isfinite(x_len)) {
+    x_axis = x_axis / x_len;
+  } else {
+    x_axis = {1.0, 0.0, 0.0};
+  }
+  Vec3 y_axis = cross(z_axis, x_axis);
+  return {x_axis, y_axis, z_axis};
 }
 
 // Distance-based visual scaling thresholds (in meters, before VISUAL_SCALE_FACTOR)
@@ -243,6 +293,9 @@ void updateForceLineActor(const Vec3 &force, vtkActor *actor, vtkTransform *tran
 
   vtkNew<vtkMatrix4x4> matrix;
   matrix->Identity();
+  // Fill the 3x4 transform matrix one row at a time: columns 0–2 hold the
+  // scaled axes (direction, perpendicular thickness vectors) and column 3
+  // stores the translation to the base of the line.
   for (int row = 0; row < 3; ++row) {
     matrix->SetElement(row, 0, dir[row] * length);
     matrix->SetElement(row, 1, y_axis[row] * FORCE_LINE_THICKNESS * distance_scale);
@@ -252,6 +305,108 @@ void updateForceLineActor(const Vec3 &force, vtkActor *actor, vtkTransform *tran
   transform->SetMatrix(matrix);
   actor->SetPosition(0.0, 0.0, 0.0);
   actor->SetVisibility(true);
+}
+
+void updateParticleTransform(Particle &p, const Vec3 &scaled_pos, double scale, double charge_ratio) {
+  if (!p.actor) return;
+  if (p.actor_transform) {
+    OrthonormalBasis basis = buildBasisFromDirection(p.magnet_dir);
+    double sx = scale * p.actor_local_scale[0];
+    double sy = scale * p.actor_local_scale[1];
+    double sz = scale * p.actor_local_scale[2];
+
+    vtkNew<vtkMatrix4x4> matrix;
+    matrix->Identity();
+    for (int row = 0; row < 3; ++row) {
+      matrix->SetElement(row, 0, basis.x_axis[row] * sx);
+      matrix->SetElement(row, 1, basis.y_axis[row] * sy);
+      matrix->SetElement(row, 2, basis.z_axis[row] * sz);
+      matrix->SetElement(row, 3, scaled_pos[row]);
+    }
+    p.actor_transform->SetMatrix(matrix);
+  } else {
+    p.actor->SetPosition(scaled_pos[0], scaled_pos[1], scaled_pos[2]);
+    p.actor->SetScale(scale, scale, scale);
+  }
+  p.actor->GetProperty()->SetOpacity(charge_ratio);
+}
+
+void updateParticleLabelActor(Particle &p, const Vec3 &scaled_pos, double distance_scale, bool particle_labels_visible) {
+  if (!p.label_actor) return;
+  Vec3 label_pos = scaled_pos + Vec3{0.0, PARTICLE_LABEL_VERTICAL_OFFSET * distance_scale, 0.0};
+  double label_scale = PARTICLE_LABEL_BASE_SCALE * distance_scale;
+  p.label_actor->SetPosition(label_pos[0], label_pos[1], label_pos[2]);
+  p.label_actor->SetScale(label_scale, label_scale, label_scale);
+  p.label_actor->SetVisibility(particle_labels_visible);
+}
+
+void updateSourceForceLines(Particle &p, const Vec3 &scaled_pos, double distance_scale,
+                            bool show_source_force_lines) {
+  if (!show_source_force_lines) {
+    if (p.proton_force_actor) p.proton_force_actor->SetVisibility(false);
+    if (p.electron_force_actor) p.electron_force_actor->SetVisibility(false);
+    return;
+  }
+
+  updateForceLineActor(p.e_f_from_protons_for_vis, p.proton_force_actor, p.proton_force_transform, scaled_pos,
+                       distance_scale);
+  updateForceLineActor(p.e_f_from_elctrns_for_vis, p.electron_force_actor, p.electron_force_transform, scaled_pos,
+                       distance_scale);
+}
+
+void updateAggregateForceLines(Particle &p, const Vec3 &scaled_pos, double distance_scale) {
+  struct ForceLineInput {
+    const Vec3 *force;
+    vtkActor *actor;
+    vtkTransform *transform;
+  };
+
+  const ForceLineInput inputs[] = {
+      {&p.electric_force_log, p.total_electric_force_actor, p.total_electric_force_transform},
+      {&p.total_force, p.total_force_actor, p.total_force_transform},
+      {&p.dipole_dipole_force_log, p.dipole_dipole_force_actor, p.dipole_dipole_force_transform},
+      {&p.lorentz_force, p.moving_charge_force_actor, p.moving_charge_force_transform},
+      {&p.dipole_with_moving_charge_forces_log, p.dipole_with_moving_charge_forces_actor,
+       p.dipole_with_moving_charge_forces_transform},
+  };
+
+  for (const auto &input : inputs) {
+    updateForceLineActor(*input.force, input.actor, input.transform, scaled_pos, distance_scale);
+  }
+}
+
+void updateMagneticFieldActor(Particle &p, const Vec3 &scaled_pos) {
+  if (!p.magnetic_field_actor || !p.magnetic_field_transform) return;
+
+  double strength_ratio = 0.0;
+  if (p.base_magnet > 0.0) {
+    strength_ratio = p.magnet_strength / (2.0 * p.base_magnet);
+  }
+  strength_ratio = std::clamp(strength_ratio, 0.0, 1.0);
+
+  if (strength_ratio < MAG_FIELD_MIN_VIS_STRENGTH) {
+    p.magnetic_field_actor->SetVisibility(false);
+    return;
+  }
+
+  OrthonormalBasis basis = buildBasisFromDirection(p.magnet_dir);
+  double scale_factor =
+      MAG_FIELD_BASE_SCALE *
+      (MAG_FIELD_MIN_SCALE_FACTOR + (MAG_FIELD_MAX_SCALE_FACTOR - MAG_FIELD_MIN_SCALE_FACTOR) * strength_ratio);
+
+  vtkNew<vtkMatrix4x4> matrix;
+  matrix->Identity();
+  for (int row = 0; row < 3; ++row) {
+    matrix->SetElement(row, 0, basis.x_axis[row] * scale_factor);
+    matrix->SetElement(row, 1, basis.y_axis[row] * scale_factor);
+    matrix->SetElement(row, 2, basis.z_axis[row] * scale_factor);
+    matrix->SetElement(row, 3, scaled_pos[row]);
+  }
+  p.magnetic_field_transform->SetMatrix(matrix);
+
+  double opacity = MAG_FIELD_MIN_OPACITY + (MAG_FIELD_MAX_OPACITY - MAG_FIELD_MIN_OPACITY) * strength_ratio;
+  p.magnetic_field_actor->GetProperty()->SetOpacity(opacity);
+  p.magnetic_field_actor->SetVisibility(true);
 }
 }  // namespace
 
@@ -265,20 +420,7 @@ void updateParticleActors(SimContext *ctx) {
 #endif
 
   const bool show_source_force_lines = ctx->show_source_force_lines.load();
-  auto now = std::chrono::steady_clock::now();
-  auto &label_state = particleLabelState();
-  if (!label_state.initialized) {
-    label_state.initialized = true;
-    label_state.interval = PARTICLE_LABEL_INITIAL_FLASH_INTERVAL;
-    label_state.last_flash = now;
-    label_state.visible_until = now + PARTICLE_LABEL_FLASH_DURATION;
-    label_state.interval += PARTICLE_LABEL_INTERVAL_INCREMENT;
-  } else if (now - label_state.last_flash >= label_state.interval) {
-    label_state.last_flash = now;
-    label_state.visible_until = now + PARTICLE_LABEL_FLASH_DURATION;
-    label_state.interval += PARTICLE_LABEL_INTERVAL_INCREMENT;
-  }
-  bool particle_labels_visible = now <= label_state.visible_until;
+  bool particle_labels_visible = updateParticleLabelVisibility();
 
   for (size_t i = 0; i < ctx->particles.size(); ++i) {
 #if ENABLE_RENDER_PROFILING
@@ -296,132 +438,12 @@ void updateParticleActors(SimContext *ctx) {
     double scale = (PARTICLE_MIN_SCALE + PARTICLE_MAX_SCALE_FACTOR * charge_ratio) * distance_scale;
     constexpr double PARTICLE_MIN_OPACITY = 0.6;
     charge_ratio = std::clamp(charge_ratio, PARTICLE_MIN_OPACITY, 1.0);
-    if (p.actor_transform) {
-      Vec3 z_axis{0.0, 0.0, 1.0};
-      Vec3 x_axis{1.0, 0.0, 0.0};
-      Vec3 y_axis{0.0, 1.0, 0.0};
-      if (p.align_actor_with_magnet) {
-        Vec3 normal = p.magnet_dir;
-        double normal_len = magnitude(normal);
-        if (normal_len < 1e-6) {
-          normal = {0.0, 1.0, 0.0};
-          normal_len = 1.0;
-        }
-        z_axis = normal / normal_len;
-        Vec3 ref = {0.0, 1.0, 0.0};
-        if (std::abs(dot(z_axis, ref)) > 0.98) {
-          ref = {1.0, 0.0, 0.0};
-        }
-        x_axis = cross(ref, z_axis);
-        double x_len = magnitude(x_axis);
-        if (x_len < 1e-6) {
-          ref = {1.0, 0.0, 0.0};
-          x_axis = cross(ref, z_axis);
-          x_len = magnitude(x_axis);
-        }
-        if (x_len > 0.0) {
-          x_axis = x_axis / x_len;
-        }
-        y_axis = cross(z_axis, x_axis);
-      }
-
-      double sx = scale * p.actor_local_scale[0];
-      double sy = scale * p.actor_local_scale[1];
-      double sz = scale * p.actor_local_scale[2];
-
-      vtkNew<vtkMatrix4x4> matrix;
-      matrix->Identity();
-      for (int row = 0; row < 3; ++row) {
-        matrix->SetElement(row, 0, x_axis[row] * sx);
-        matrix->SetElement(row, 1, y_axis[row] * sy);
-        matrix->SetElement(row, 2, z_axis[row] * sz);
-        matrix->SetElement(row, 3, scaled_pos[row]);
-      }
-      p.actor_transform->SetMatrix(matrix);
-      p.actor->GetProperty()->SetOpacity(charge_ratio);
-    } else {
-      p.actor->SetPosition(scaled_pos[0], scaled_pos[1], scaled_pos[2]);
-      p.actor->SetScale(scale, scale, scale);
-      p.actor->GetProperty()->SetOpacity(charge_ratio);
-    }
+    updateParticleTransform(p, scaled_pos, scale, charge_ratio);
     updateParticleTails(ctx, p, scaled_pos, static_cast<int>(i), distance_scale);
-    if (p.label_actor) {
-      // Keep labels hovering just above the particle and flash them periodically.
-      Vec3 label_pos = scaled_pos + Vec3{0.0, PARTICLE_LABEL_VERTICAL_OFFSET * distance_scale, 0.0};
-      double label_scale = PARTICLE_LABEL_BASE_SCALE * distance_scale;
-      p.label_actor->SetPosition(label_pos[0], label_pos[1], label_pos[2]);
-      p.label_actor->SetScale(label_scale, label_scale, label_scale);
-      p.label_actor->SetVisibility(particle_labels_visible);
-    }
-
-    if (show_source_force_lines) {
-      updateForceLineActor(p.e_f_from_protons_for_vis, p.proton_force_actor, p.proton_force_transform, scaled_pos,
-                           distance_scale);
-      updateForceLineActor(p.e_f_from_elctrns_for_vis, p.electron_force_actor, p.electron_force_transform, scaled_pos,
-                           distance_scale);
-    } else {
-      if (p.proton_force_actor) p.proton_force_actor->SetVisibility(false);
-      if (p.electron_force_actor) p.electron_force_actor->SetVisibility(false);
-    }
-    updateForceLineActor(p.electric_force_log, p.total_electric_force_actor, p.total_electric_force_transform,
-                         scaled_pos, distance_scale);
-    updateForceLineActor(p.total_force, p.total_force_actor, p.total_force_transform, scaled_pos, distance_scale);
-    updateForceLineActor(p.dipole_dipole_force_log, p.dipole_dipole_force_actor, p.dipole_dipole_force_transform,
-                         scaled_pos, distance_scale);
-    updateForceLineActor(p.lorentz_force, p.moving_charge_force_actor, p.moving_charge_force_transform, scaled_pos,
-                         distance_scale);
-    updateForceLineActor(p.dipole_with_moving_charge_forces_log, p.dipole_with_moving_charge_forces_actor,
-                         p.dipole_with_moving_charge_forces_transform, scaled_pos, distance_scale);
-
-    if (p.magnetic_field_actor && p.magnetic_field_transform) {
-      double strength_ratio = 0.0;
-      if (p.base_magnet > 0.0) {
-        strength_ratio = p.magnet_strength / (2.0 * p.base_magnet);
-      }
-      strength_ratio = std::clamp(strength_ratio, 0.0, 1.0);
-
-      if (strength_ratio < MAG_FIELD_MIN_VIS_STRENGTH) {
-        p.magnetic_field_actor->SetVisibility(false);
-      } else {
-        Vec3 axis = p.magnet_dir;
-        double axis_len = magnitude(axis);
-        if (axis_len < 1e-6) {
-          axis = {0.0, 1.0, 0.0};
-          axis_len = 1.0;
-        }
-        Vec3 z_axis = axis / axis_len;
-        Vec3 ref = {0.0, 1.0, 0.0};
-        if (std::abs(dot(z_axis, ref)) > 0.98) {
-          ref = {1.0, 0.0, 0.0};
-        }
-        Vec3 x_axis = cross(ref, z_axis);
-        double x_len = magnitude(x_axis);
-        if (x_len < 1e-6) {
-          x_axis = {1.0, 0.0, 0.0};
-          x_len = 1.0;
-        }
-        x_axis = x_axis / x_len;
-        Vec3 y_axis = cross(z_axis, x_axis);
-
-        double scale_factor =
-            MAG_FIELD_BASE_SCALE *
-            (MAG_FIELD_MIN_SCALE_FACTOR + (MAG_FIELD_MAX_SCALE_FACTOR - MAG_FIELD_MIN_SCALE_FACTOR) * strength_ratio);
-
-        vtkNew<vtkMatrix4x4> matrix;
-        matrix->Identity();
-        for (int row = 0; row < 3; ++row) {
-          matrix->SetElement(row, 0, x_axis[row] * scale_factor);
-          matrix->SetElement(row, 1, y_axis[row] * scale_factor);
-          matrix->SetElement(row, 2, z_axis[row] * scale_factor);
-          matrix->SetElement(row, 3, scaled_pos[row]);
-        }
-        p.magnetic_field_transform->SetMatrix(matrix);
-
-        double opacity = MAG_FIELD_MIN_OPACITY + (MAG_FIELD_MAX_OPACITY - MAG_FIELD_MIN_OPACITY) * strength_ratio;
-        p.magnetic_field_actor->GetProperty()->SetOpacity(opacity);
-        p.magnetic_field_actor->SetVisibility(true);
-      }
-    }
+    updateParticleLabelActor(p, scaled_pos, distance_scale, particle_labels_visible);
+    updateSourceForceLines(p, scaled_pos, distance_scale, show_source_force_lines);
+    updateAggregateForceLines(p, scaled_pos, distance_scale);
+    updateMagneticFieldActor(p, scaled_pos);
 
 #if ENABLE_RENDER_PROFILING
     const auto particle_end = Clock::now();
