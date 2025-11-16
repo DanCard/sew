@@ -529,13 +529,13 @@ struct LogTriggers {
   std::string formatPrefix() const {
     std::ostringstream oss;
     oss << "[";
-    if (proximity_slowdown) oss << "⏱️";
-    if (velocity_threshold) oss << "🚀";
-    if (planck_threshold) oss << "⚛️";
-    if (close_proximity) oss << "📏";
-    if (force_change) oss << "📊";
-    if (direction_change) oss << "🔄";
-    if (continuation) oss << "▶";
+    oss << (proximity_slowdown ? "⏱️" : "  ");
+    oss << (velocity_threshold ? "🚀" : "  ");
+    oss << (planck_threshold ? "⚛️" : "  ");
+    oss << (close_proximity ? "📏" : "  ");
+    oss << (force_change ? "📊" : "  ");
+    oss << (direction_change ? "🔄" : "  ");
+    oss << (continuation ? "▶" : " ");
     oss << "] ";
     return oss.str();
   }
@@ -659,25 +659,26 @@ void formatDetailedPairLog(std::ostringstream& text, ParticleInteraction interac
   }
 
   text.imbue(std::locale(""));
-  text << triggers.formatPrefix();
 
   text << interaction[1].me->short_name << "↔" << interaction[0].me->short_name << scientific << setprecision(3)
        << enable_plain_vec_format << " 👣 " << interaction[1].dist;
   for (int i = 1; i >= 0; i--) {
     text << " ∿" << setw(7) << fixed << setprecision(3) << t[i].q_perc << "  🏎️"
-         << (thresh[i].reached_v_threshold ? "🚀" : "") << setw(6) << (thresh[i].v_len / C) << "  ℏ "
-         << (thresh[i].exceeded_planck_threshold ? "⚛️" : "") << fixed << setw(6) << setprecision(0)
+         << (thresh[i].reached_v_threshold ? "🚀" : "  ") << setw(6) << (thresh[i].v_len / C) << "  ℏ "
+         << (thresh[i].exceeded_planck_threshold ? "⚛️" : "  ") << fixed << setw(6) << setprecision(0)
          << thresh[i].planck_energy;
   }
 
   for (int i = 1; i >= 0; i--) {
     text << "  " << interaction[i].me->short_name << scientific << setprecision(3) << " 💪" << forces[i].total_f_len << "  Δ∠"
-         << (std::fabs(changes[i].angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "") << fixed << setw(5)
+         << (std::fabs(changes[i].angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "  ") << fixed << setw(5)
          << changes[i].angle_change_deg << " °  ∠ " << fixed << showpos << t[i].force_pos_dot << noshowpos;
   }
   text << scientific << "  🧲" << magnitude(interaction[1].dip_dip_f_vec) << "  ⚡ " << magnitude(interaction[1].e_force_vec) << "  Dimo "
        << magnitude(interaction[1].dipole_moving_charge_force) << " " << magnitude(interaction[0].dipole_moving_charge_force) << "  🏃"
        << magnitude(forces[1].lorentz_f) << " " << magnitude(forces[0].lorentz_f);
+
+  text << "  " << triggers.formatPrefix();
 }
 
 std::string formatPerParticleLog(SimContext* ctx, ParticleInteraction interaction, ParticleForceResult force,
@@ -694,23 +695,24 @@ std::string formatPerParticleLog(SimContext* ctx, ParticleInteraction interactio
 
   std::ostringstream text;
   text.imbue(std::locale(""));
-  text << triggers.formatPrefix();
 
   text << interaction.me->short_name << "↔" << interaction.ot->short_name << scientific << setprecision(3) << enable_plain_vec_format
        << " 👣 " << interaction.dist << " ∿" << setw(7) << fixed << ((interaction.me->charge / E_CHARGE) * 100.0f) << "  🏎️"
-       << (thresh.reached_v_threshold ? "🚀" : "") << setw(6) << setprecision(1) << (thresh.v_len / C) << scientific
-       << " ⮕" << interaction.me->vel << "  ℏ " << (thresh.exceeded_planck_threshold ? "⚛️" : "") << fixed << setw(6)
+       << (thresh.reached_v_threshold ? "🚀" : "  ") << setw(6) << setprecision(1) << (thresh.v_len / C) << scientific
+       << " ⮕" << interaction.me->vel << "  ℏ " << (thresh.exceeded_planck_threshold ? "⚛️" : "  ") << fixed << setw(6)
        << setprecision(0) << thresh.planck_energy << scientific << setprecision(3) << enable_plain_vec_format << "  r "
        << magnitude(interaction.me->pos) << " ⮕" << interaction.me->pos << setprecision(3) << "  💪" << force.total_f_len << " ⮕ "
-       << force.total_f_vec << "  Δ% " << (std::fabs(change.force_change) > FORCE_CHANGE_THRESHOLD ? "📊" : "") << fixed
+       << force.total_f_vec << "  Δ% " << (std::fabs(change.force_change) > FORCE_CHANGE_THRESHOLD ? "📊" : "  ") << fixed
        << setw(6) << setprecision(2) << change.force_change << "  Δ∠"
-       << (std::fabs(change.angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "") << fixed << setw(5)
+       << (std::fabs(change.angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG ? "🔄" : "  ") << fixed << setw(5)
        << change.angle_change_deg << " °"
        << "  ∠ " << fixed << showpos << force_pos_dot << noshowpos << scientific << setprecision(3) << "  🧲"
        << magnitude(interaction.dip_dip_f_vec) << scientific << setprecision(2) << "  ⚡ " << magnitude(interaction.e_force_vec)
        << "  Dimo " << magnitude(interaction.dipole_moving_charge_force) << " ⮕" << interaction.dipole_moving_charge_force << "  🏃"
        << magnitude(force.lorentz_f) << setprecision(1) << "  μ⮕" << (interaction.me->magnet_dir * interaction.me->magnet_strength)
        << "  r̂⮕" << r_me_to_ot << "  dt " << ctx->time_step_duration << "  " << std::setw(11) << ctx->n_time_steps;
+
+  text << "  " << triggers.formatPrefix();
 
   return text.str();
 }

@@ -10,11 +10,11 @@ constexpr double K_COULOMB = 8.98755179e9;
 constexpr double PI = 3.14159265358979323846;
 constexpr double K_MAGNETIC = 1e-7;  // mu_0 / (4 * PI)
 // constexpr double BOHR_MAGNETON = 9.274e-24; // J/T
-constexpr double BOHR_MAGNETON = 8e-25;      // J/T  Just wondering.
-constexpr double PARTICLE_MAGNETON = 8e-25;  // J/T .  Hack!  Simulation doesn't work at higher magnetic fields. :(
+constexpr double BOHR_MAGNETON = 9e-25;      // J/T  Just wondering.
+constexpr double PARTICLE_MAGNETON = 9e-25;  // J/T .  Hack!  Simulation doesn't work at higher magnetic fields. :(
 // constexpr double PROTON_MAGNETIC_MOMENT = 1.410570560e-26;  // J/T
-constexpr double PROTON_MAGNETIC_MOMENT = 8e-25;  // J/T
-constexpr double C = 299792458.0;                           // m/s
+constexpr double PROTON_MAGNETIC_MOMENT = 9e-25;  // J/T
+constexpr double C = 299792458.0;                 // m/s
 
 // Lorentz force calculations are always included in the simulation.
 // Set to 0 if you need to compute magnetic dipole orientation in the physics thread instead of the render thread.
