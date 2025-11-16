@@ -323,7 +323,7 @@ void logForces(const Particle& pa, bool show_vec_details) {
 void logPosAndRadius(const Particle& pa) {
   std::ostringstream pos_vel_stream;
   pos_vel_stream << std::scientific << "  🏎️ " << std::setprecision(2) << format_exp(magnitude(pa.vel))
-                 << (pa.precision_loss_since_last_log ? " ε" : "  ");
+                 << (pa.precision_loss_since_last_log ? " ε" : "  ") << " r " << format_exp(magnitude(pa.pos));
 
   appendLines(pos_vel_stream.str());
 }
@@ -455,6 +455,13 @@ void logSummary(SimContext& ctx, int current_log_interval_ms, double total_ke, d
   long delta_steps = total_steps - prev_logged_step_count;
   prev_logged_step_count = total_steps;
 
+  // Calculate max distance from origin
+  double max_r = 0.0;
+  for (const auto& p : ctx.particles) {
+    double r = magnitude(p.pos);
+    if (r > max_r) max_r = r;
+  }
+
   // Check for NaN in summary totals
   if (std::isnan(total_ke) || std::isnan(total_pe) || std::isnan(total_energy)) {
     std::cerr << "\n\n*** ERROR: NaN detected in energy totals ***\n";
@@ -471,7 +478,7 @@ void logSummary(SimContext& ctx, int current_log_interval_ms, double total_ke, d
   summary.imbue(std::locale(""));  // Enable thousands separator for readability
 
   summary << "   ke " << std::setprecision(1) << std::scientific << total_ke << "  pe " << total_pe << "  total e "
-          << std::setprecision(2) << total_energy;
+          << std::setprecision(2) << total_energy << "  r " << max_r;
   summary << "   sim time: " << ctx.simulation_time << std::scientific << std::setprecision(2) << "  dt "
           << ctx.time_step_duration.load() << "  Elapsed " << std::fixed << std::setprecision(0) << elapsed_seconds
           << " s"
