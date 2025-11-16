@@ -67,13 +67,12 @@ void enforceEscapeRadius(SimContext& ctx) {
     auto& pa = ctx.particles[i];
     if (magnitude_sq(pa.pos) > DONT_ESCAPE_RADIUS_SQ) {
       Vec3 dir_to_origin = normalize(pa.pos) * -1.0;
-      constexpr double RETURN_VELOCITY = 1e6;  // Gently steer the particle back toward the nucleus.
+      constexpr double RETURN_VELOCITY = 1e7;  // Gently steer the particle back toward the nucleus.
       Vec3 new_velocity = dir_to_origin * RETURN_VELOCITY;
-      std::cout << "\tPARTICLE " << i
-                << " EXCEEDED DON'T ESCAPE RADIUS. Nudging inward.  Old vel: " << pa.vel << " new vel: " << new_velocity
-                << "\n";
+      std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Nudging inward.  Old vel: " << pa.vel
+                << " new vel: " << new_velocity << "\n";
       pa.vel = new_velocity;
-      pa.pos = normalize(pa.pos) * DONT_ESCAPE_RADIUS * 0.98;
+      pa.pos = normalize(pa.pos) * DONT_ESCAPE_RADIUS * 0.90;
     }
   }
 }

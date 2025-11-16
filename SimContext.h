@@ -27,7 +27,7 @@ struct SimContext {
   std::atomic<long> time_steps_this_frame{0};   // For logging and or debug.
   std::atomic<long> num_detailed_file_logs{0};  // Number of times we emitted detailed magnetic logging.
   long num_intermittent_logs{0};                // Number of times intermittent (periodic) logging occurred.
-  std::atomic<bool> dynamic_logging_enabled{true};
+  std::atomic<bool> dynamic_logging_enabled{false};
   // Used when we want extra logging if particles are close
   std::atomic<double> min_particle_dist_sq{0.0};
   // When particles are close we lower delta time to lower simulation error

@@ -561,12 +561,6 @@ void calcForceChanges(ParticleInteraction interaction[2], ParticleForceResult fo
 bool shouldLog(ParticleInteraction interaction[2], ParticleForceChange changes[2], SimContext* ctx,
                LogTriggers& triggers) {
   static int continue_logging = 0;
-  if (continue_logging > 0) {
-    continue_logging -= 1;
-    triggers.continuation = true;
-    return true;
-  }
-
   // Check if we should log due to outer ring crossing (check if either particle has flag set)
   if (interaction[0].me->trigger_detail_log || interaction[1].me->trigger_detail_log) {
     interaction[0].me->trigger_detail_log = false;  // Clear flags
@@ -598,6 +592,17 @@ bool shouldLog(ParticleInteraction interaction[2], ParticleForceChange changes[2
         return true;
       }
     }
+  }
+
+  // We want to know why we are logging in case we are logging too much.
+  // Continue logging should be last priority for logging reason.
+  // In other words we don't want to see a bunch of continue logging reason in the log when
+  // other reasons are firing.
+  // That won't help see the reason we are firing.
+  if (continue_logging > 0) {
+    continue_logging -= 1;
+    triggers.continuation = true;
+    return true;
   }
 
   return false;
@@ -859,9 +864,8 @@ void logEnergyClamp(SimContext& ctx, const Particle& pa, double total_energy_bef
 }
 
 void logRingEvent(size_t ring_idx, const std::string& message) {
-  // Log to console for OUTER ring only (ring_idx == 1)
-  if (ring_idx == 1) {
-    std::cout << message << std::flush;
-  }
+  // if (ring_idx == 1) {
+  //   std::cout << message << std::flush;
+  // }
   writeAllParticleLog(message);
 }
