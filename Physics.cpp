@@ -31,6 +31,15 @@ constexpr double R0_POTENTIAL_WELL = 9e-14;             // Inside this radius, p
 constexpr double BOHR_RADIUS = 5.29177210903e-11;       // meters
 constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 4;  // A cheat for digital errors of gaining energy.
 constexpr double DONT_ESCAPE_RADIUS_SQ = DONT_ESCAPE_RADIUS * DONT_ESCAPE_RADIUS;
+constexpr double IMPULSE_CLAMP_DIST = 2.0e-14;          // Track close approaches at this distance
+constexpr double IMPULSE_CLAMP_RATIO = 1.05;            // Allow 5% speed increase
+
+struct PairClampState {
+  bool active = false;
+  double entry_speed[2] = {0.0, 0.0};
+};
+
+static PairClampState pair_state[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES];
 
 void triggerDebuggerBreak() {
 #if defined(_MSC_VER)
@@ -50,6 +59,48 @@ void enforceEscapeRadius(SimContext& ctx) {
                 << "\n";
       pa.vel = {0.0, 0.0, 0.0};
       pa.pos = normalize(pa.pos) * DONT_ESCAPE_RADIUS * 0.98;
+    }
+  }
+}
+
+void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, double dist) {
+  auto& state = pair_state[i][j];
+  bool inside = dist < IMPULSE_CLAMP_DIST;
+
+  // Track entry
+  if (inside && !state.active) {
+    state.active = true;
+    state.entry_speed[0] = magnitude(p1.vel);
+    state.entry_speed[1] = magnitude(p2.vel);
+    return;
+  }
+
+  // Check exit
+  if (!inside && state.active) {
+    state.active = false;
+    double v1 = magnitude(p1.vel);
+    double v2 = magnitude(p2.vel);
+    double allowed1 = state.entry_speed[0] * IMPULSE_CLAMP_RATIO;
+    double allowed2 = state.entry_speed[1] * IMPULSE_CLAMP_RATIO;
+
+    // Clamp each particle independently if needed
+    if (v1 > allowed1 && allowed1 > 1e-6) {
+      // Direct calculation: p_new = m * v_allowed / sqrt(1 - v_allowed^2/c^2)
+      double gamma = 1.0 / std::sqrt(1.0 - (allowed1 * allowed1) / (C * C));
+      double p_new_mag = p1.mass * allowed1 * gamma;
+      double scale = p_new_mag / magnitude(p1.momentum);
+      p1.momentum = p1.momentum * scale;
+      p1.vel = p1.momentum * (C / std::sqrt(p1.mass * p1.mass * C * C + magnitude_sq(p1.momentum)));
+      std::cout << "⚡ Clamped p" << i << ": " << v1 << " → " << magnitude(p1.vel) << " m/s\n";
+    }
+
+    if (v2 > allowed2 && allowed2 > 1e-6) {
+      double gamma = 1.0 / std::sqrt(1.0 - (allowed2 * allowed2) / (C * C));
+      double p_new_mag = p2.mass * allowed2 * gamma;
+      double scale = p_new_mag / magnitude(p2.momentum);
+      p2.momentum = p2.momentum * scale;
+      p2.vel = p2.momentum * (C / std::sqrt(p2.mass * p2.mass * C * C + magnitude_sq(p2.momentum)));
+      std::cout << "⚡ Clamped p" << j << ": " << v2 << " → " << magnitude(p2.vel) << " m/s\n";
     }
   }
 }
@@ -284,6 +335,7 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
 
   // Log details near singularities
   maybeLogPairDetails(ctx, interaction);
+  checkPairImpulseClamp(p1, p2, i, j, dist_len_safe);
   return distance_len_sq;
 }
 
