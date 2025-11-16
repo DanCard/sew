@@ -478,7 +478,7 @@ void logSingleParticle(Particle& pa, SimContext& ctx, EnergyAccumulators& energy
 
   // Reset per-logging-interval variables
   pa.precision_loss_since_last_log = false;
-  pa.dist_traveled_since_last_log = 0.0;
+
 
   // Reset line text buffer
   cons_line_g.clear();
@@ -614,13 +614,11 @@ void formatDetailedPairLog(std::ostringstream& text, ParticleInteraction interac
   using std::showpos;
 
   struct TempVars {
-    double dist_trav;
     float q_perc;
     double force_pos_dot;
   } t[2];
 
   for (size_t i = 0; i < 2; i++) {
-    t[i].dist_trav = interaction[i].me->dist_traveled_prev_step;
     t[i].q_perc = (interaction[i].me->charge / E_CHARGE) * 100.0f;
     t[i].force_pos_dot = dot(normalize(interaction[i].me->pos), normalize(forces[i].total_f_vec));
   }

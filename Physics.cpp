@@ -92,8 +92,8 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
       // Log entry for OUTER ring only (ring_idx == 1)
       if (ring_idx == 1) {
         std::ostringstream msg;
-        msg << "🔵 " << ring.name << " ring ENTRY @ " << std::scientific << std::setprecision(2) << dist << "m: "
-            << p1.short_name << " v:" << state.ring_entry_speed[ring_idx][0] << " " << p2.short_name
+        msg << "🔵 " << ring.name << " ring ENTRY @ " << std::scientific << std::setprecision(2) << dist
+            << "m: " << p1.short_name << " v:" << state.ring_entry_speed[ring_idx][0] << " " << p2.short_name
             << " v:" << state.ring_entry_speed[ring_idx][1] << "\n";
         logRingEvent(ring_idx, msg.str());
 
@@ -154,10 +154,10 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
       // Log the exit event (logging separated from physics)
       std::ostringstream msg;
       msg << "⚡ " << ring.name << " ring @ " << std::scientific << std::setprecision(2)
-          << state.ring_entry_dist[ring_idx] << "m: " << p1.short_name << " (enter:" << state.ring_entry_speed[ring_idx][0]
-          << " exit:" << v_exit[0] << " clamped:" << v_final[0] << ") " << p2.short_name
-          << " (enter:" << state.ring_entry_speed[ring_idx][1] << " exit:" << v_exit[1] << " clamped:" << v_final[1]
-          << ") " << "\n";
+          << state.ring_entry_dist[ring_idx] << "m: " << p1.short_name
+          << " (enter:" << state.ring_entry_speed[ring_idx][0] << " exit:" << v_exit[0] << " clamped:" << v_final[0]
+          << ") " << p2.short_name << " (enter:" << state.ring_entry_speed[ring_idx][1] << " exit:" << v_exit[1]
+          << " clamped:" << v_final[1] << ") " << "\n";
       logRingEvent(ring_idx, msg.str());
 
       // Trigger detailed logging after outer ring exit
@@ -387,7 +387,7 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
   interaction[0].B_total_from_ot_at_me = B_dipole_from_p2_at_p1 + B_biot_savart_from_p2_at_p1;
   p1.B_field += interaction[0].B_total_from_ot_at_me;
 
-  // Track nearest neighbor for each particle (for escape velocity logging)
+  // Track nearest neighbor to each particle
   if (distance_len_sq < p1.nearest_neighbor_dist_sq) {
     p1.nearest_neighbor_dist_sq = distance_len_sq;
     p1.nearest_neighbor_idx = j;
@@ -560,8 +560,7 @@ void calcEnergyForParticle(Particle& pa, SimContext& ctx, double dt) {
   // Set a flag when position wasn't updated because lack of precision.  Causes: dt too small and or velocity too small.
   double expected_dist_len = magnitude(dist);
   double actual_dist_len = magnitude(actual_dist);
-  pa.dist_traveled_prev_step = actual_dist_len;
-  pa.dist_traveled_since_last_log += actual_dist_len;
+
   pa.precision_loss_prev_step = expected_dist_len > 1e-30 && actual_dist_len == 0.0;
   if (pa.precision_loss_prev_step) {
     pa.precision_loss_since_last_log = true;  // Sticky flag - only cleared by interval logger
