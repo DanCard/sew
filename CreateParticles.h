@@ -1,5 +1,5 @@
 #pragma once
 
-#include "Types.h"
+#include "SimContext.h"
 
 void initializeParticles(SimContext& ctx, int num_electrons);

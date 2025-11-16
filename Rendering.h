@@ -11,7 +11,7 @@ class vtkRenderer;
 class vtkRenderWindowInteractor;
 class vtkObject;
 
-#include "Types.h"
+#include "SimContext.h"
 
 class vtkInformationIntegerKey;
 

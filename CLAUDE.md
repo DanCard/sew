@@ -35,13 +35,14 @@ The application uses a **dual-thread architecture**:
 - **Main thread**: Handles VTK rendering loop, UI updates, and user interaction
 - **Physics thread**: Runs continuous physics calculations (`physics_calc_thread` in Physics.cpp)
 
-Communication between threads uses `std::atomic` variables in `SimulationContext` (Types.h:103-139). The physics thread continuously updates particle positions/forces, while the render thread reads these values at ~60 FPS.
+Communication between threads uses `std::atomic` variables in `SimContext` (SimContext.h). The physics thread continuously updates particle positions/forces, while the render thread reads these values at ~60 FPS.
 
 ### Core Data Flow
 1. **Physics.cpp**: Calculates forces (Coulomb, magnetic dipole-dipole, Lorentz) and updates particle positions/velocities using time-stepping
-2. **Types.h**: Defines `Particle` structure (lines 30-101) containing physical properties and VTK actors, and `SimulationContext` (lines 103-139) holding simulation state
-3. **Rendering.cpp**: Reads particle state from physics thread and updates VTK actor transforms/properties
-4. **main.cpp**: Initializes context, spawns physics thread, starts VTK event loop
+2. **Particles.h**: Defines `Particle` structure containing physical properties, VTK actors, and logging flags
+3. **SimContext.h**: Defines `SimContext` structure holding simulation-wide state (threading flags, VTK UI state, camera state)
+4. **Rendering.cpp**: Reads particle state from physics thread and updates VTK actor transforms/properties
+5. **main.cpp**: Initializes context, spawns physics thread, starts VTK event loop
 
 ### Force Calculation System
 Forces are computed per-particle in Physics.cpp and stored in separate `Vec3` fields:
@@ -112,7 +113,7 @@ Key simulation parameters:
 
 When modifying physics calculations:
 1. Update force calculation logic in Physics.cpp
-2. If adding new force types, add corresponding `Vec3` fields to `Particle` struct in Types.h
+2. If adding new force types, add corresponding `Vec3` fields to `Particle` struct in Particles.h
 3. Update force visualization in Rendering.cpp and ActorFactory.cpp if visual feedback is needed
 4. Adjust constants in Constants.h if physical parameters change
 5. Build and test with single electron first (`./AtomSimulation 1`) before multi-particle scenarios
@@ -126,7 +127,9 @@ When debugging force calculations:
 ## File Organization
 
 Core headers define interfaces, `.cpp` files implement them:
-- **Types.h** + **Vector.h** + **Constants.h**: Shared data structures and constants
+- **Particles.h**: Particle data structures (ParticleType enum, Particle struct)
+- **SimContext.h**: Simulation-wide state and context
+- **Vector.h** + **Constants.h**: Math utilities and physical constants
 - **Physics.h/cpp**: Force calculations and time integration
 - **Rendering.h/cpp**: VTK scene updates
 - **CreateParticles.h/cpp**: Particle initialization

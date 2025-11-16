@@ -29,7 +29,7 @@ namespace {
 constexpr double CLAMP_TOTAL_ENERGY = 1e-9;              // Trial and error
 constexpr double R0_POTENTIAL_WELL = 9e-14;              // Inside this radius, potential energy is zero
 constexpr double BOHR_RADIUS = 5.29177210903e-11;        // meters
-constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 16;  // A cheat for digital errors of gaining energy.
+constexpr double DONT_ESCAPE_RADIUS = BOHR_RADIUS / 32;  // A cheat for digital errors of gaining energy.
 constexpr double DONT_ESCAPE_RADIUS_SQ = DONT_ESCAPE_RADIUS * DONT_ESCAPE_RADIUS;
 
 struct RingConfig {
@@ -39,8 +39,8 @@ struct RingConfig {
 };
 
 constexpr RingConfig RINGS[] = {
-    {2.0e-15, 1.001, "INNER"},  // Ring 0: inner
-    {1.0e-14, 1.001, "OUTER"}   // Ring 1: outer
+    {2.0e-15, 1.0, "INNER"},  // Ring 0: inner
+    {1.0e-14, 1.0, "OUTER"}   // Ring 1: outer
 };
 constexpr size_t NUM_RINGS = sizeof(RINGS) / sizeof(RINGS[0]);
 
@@ -88,22 +88,36 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
       state.ring_entry_speed[ring_idx][0] = magnitude(p1.vel);
       state.ring_entry_speed[ring_idx][1] = magnitude(p2.vel);
       state.ring_entry_dist[ring_idx] = dist;
+
+      // Log entry for OUTER ring only (ring_idx == 1)
+      if (ring_idx == 1) {
+        std::ostringstream msg;
+        msg << "🔵 " << ring.name << " ring ENTRY @ " << std::scientific << std::setprecision(2) << dist << "m: "
+            << p1.short_name << " v:" << state.ring_entry_speed[ring_idx][0] << " " << p2.short_name
+            << " v:" << state.ring_entry_speed[ring_idx][1] << "\n";
+        logRingEvent(ring_idx, msg.str());
+
+        // Trigger detailed logging after outer ring crossing
+        p1.trigger_detail_log = true;
+        p2.trigger_detail_log = true;
+      }
     }
 
     // Check exit from ring
     if (!inside_ring && state.ring_active[ring_idx]) {
       state.ring_active[ring_idx] = false;
 
-      std::ostringstream msg;
       Particle* particles[] = {&p1, &p2};
+      double v_exit[2];
+      double v_final[2];
 
-      // Check both particles
+      // Clamp both particles
       for (size_t p_idx = 0; p_idx < 2; ++p_idx) {
         Particle& p = *particles[p_idx];
-        double v_exit = magnitude(p.vel);
+        v_exit[p_idx] = magnitude(p.vel);
         double allowed = state.ring_entry_speed[ring_idx][p_idx] * ring.clamp_ratio;
 
-        double v_final = v_exit;
+        v_final[p_idx] = v_exit[p_idx];
         /*
         The allowed > 1e-6 check prevents clamping when the entry speed is too low. Here's why:
         The Issue:
@@ -127,19 +141,30 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
           - ✅ We DON'T clamp particles that entered slowly/stationary
           - ✅ Avoids numerical issues with near-zero velocities
         */
-        if (v_exit > allowed && allowed > 1e-6) {
+        if (v_exit[p_idx] > allowed && allowed > 1e-6) {
           double gamma = 1.0 / std::sqrt(1.0 - (allowed * allowed) / (C * C));
           double p_new_mag = p.mass * allowed * gamma;
           double scale = p_new_mag / magnitude(p.momentum);
           p.momentum = p.momentum * scale;
           p.vel = p.momentum * (C / std::sqrt(p.mass * p.mass * C * C + magnitude_sq(p.momentum)));
-          v_final = magnitude(p.vel);
+          v_final[p_idx] = magnitude(p.vel);
         }
-        msg << p.short_name << " (enter:" << std::scientific << std::setprecision(2)
-            << state.ring_entry_speed[ring_idx][p_idx] << " exit:" << v_exit << " clamped:" << v_final << ") ";
       }
 
-      std::cout << "⚡ " << ring.name << " ring @ " << state.ring_entry_dist[ring_idx] << "m: " << msg.str() << "\n";
+      // Log the exit event (logging separated from physics)
+      std::ostringstream msg;
+      msg << "⚡ " << ring.name << " ring @ " << std::scientific << std::setprecision(2)
+          << state.ring_entry_dist[ring_idx] << "m: " << p1.short_name << " (enter:" << state.ring_entry_speed[ring_idx][0]
+          << " exit:" << v_exit[0] << " clamped:" << v_final[0] << ") " << p2.short_name
+          << " (enter:" << state.ring_entry_speed[ring_idx][1] << " exit:" << v_exit[1] << " clamped:" << v_final[1]
+          << ") " << "\n";
+      logRingEvent(ring_idx, msg.str());
+
+      // Trigger detailed logging after outer ring exit
+      if (ring_idx == 1) {
+        p1.trigger_detail_log = true;
+        p2.trigger_detail_log = true;
+      }
     }
   }
 }

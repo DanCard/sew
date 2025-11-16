@@ -3,7 +3,7 @@
 class vtkRenderer;
 class vtkRenderWindowInteractor;
 
-#include "Types.h"
+#include "SimContext.h"
 
 void SetupUI(vtkRenderer* renderer, vtkRenderWindowInteractor* interactor, SimContext& ctx);
 void updateUI(SimContext* ctx);

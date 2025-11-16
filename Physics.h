@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "Constants.h"
-#include "Types.h"
+#include "SimContext.h"
 #include "Vector.h"
 
 inline double calcRelativisticKineticEnergy(const Vec3& momentum, double mass) {

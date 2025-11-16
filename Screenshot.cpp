@@ -12,7 +12,7 @@
 #include <iostream>
 #include <sstream>
 
-#include "Types.h"
+#include "SimContext.h"
 
 #if defined(_WIN32)
 #include <direct.h>

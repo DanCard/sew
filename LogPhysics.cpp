@@ -12,6 +12,7 @@
 #include <iostream>
 #include <limits>
 #include <locale>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -191,7 +192,58 @@ std::ofstream& physicsDetailedLogStream() {
   return detailed_log;
 }
 
+/*
+  Threads:
+  1. Main/Render thread: VTK rendering loop, UI updates
+  2. Physics thread: Force calculations, position/velocity updates
+  3. IO thread (managed by IOManager): File logging and screenshot saving
+
+  Here's how interval logging flows:
+
+  Render thread (RenderLoop.cpp:166):
+    handlePeriodicLogging()
+      → ctx->io_manager->request_periodic_logging()
+                              ↓
+  IO thread (IOManager.cpp:151):
+      wakes up
+      → intervalLogging()
+        → writeAllParticleLog()
+
+  And here's how ring clamp logging flows:
+
+  Physics thread (Physics.cpp):
+    checkPairImpulseClamp()
+      → logRingClampEvent()
+        → writeAllParticleLog()
+
+  So writeAllParticleLog() is called from both the physics thread AND the IO thread. The mutex I just added is correct
+  and necessary!
+
+  The other log writing functions don't need mutexes because they're each called from only one thread:
+  - writePhysicsDetailedLog() - physics thread only (detailed pair logging)
+  - writePerParticleLog() - IO thread only (via intervalLogging)
+  - writePerParticleDetailLog() - physics thread only (detailed pair logging)
+
+  The IOManager exists specifically to prevent slow disk I/O from blocking the render thread (causing frame drops) or
+  the physics thread (causing timing errors).
+*/
+
+// THREAD SAFETY: This function is called from multiple threads and requires mutex protection
+//
+// Called by:
+// 1. IO thread: intervalLogging() → logSingleParticle() → writeAllParticleLog()
+// 2. Physics thread: checkPairImpulseClamp() → logRingClampEvent() → writeAllParticleLog()
+//
+// WITHOUT MUTEX: Both threads could simultaneously write to the same file stream, causing:
+// - Interleaved output (log lines mixed together, corrupted data)
+// - Stream corruption (undefined behavior from concurrent std::ofstream operations)
+// - Lost data (one thread's write overwriting another's partial write)
+//
+// The mutex ensures only one thread writes to intervalLogStream() at a time.
 void writeAllParticleLog(const std::string& text) {
+  static std::mutex log_mutex;
+  std::lock_guard<std::mutex> lock(log_mutex);
+
   auto& stream = intervalLogStream();
   if (!stream.is_open()) return;
   stream << text;
@@ -535,8 +587,6 @@ struct ParticleForceChange {
 struct Thresh {
   double v_len;
   float planck_energy;
-  bool reached_v_threshold;
-  bool exceeded_planck_threshold;
 };
 
 constexpr double FORCE_CHANGE_THRESHOLD = 2.5;
@@ -601,6 +651,15 @@ bool shouldLog(ParticleInteraction interaction[2], ParticleForceChange changes[2
     return true;
   }
 
+  // Check if we should log due to outer ring crossing (check if either particle has flag set)
+  if (interaction[0].me->trigger_detail_log || interaction[1].me->trigger_detail_log) {
+    interaction[0].me->trigger_detail_log = false;  // Clear flags
+    interaction[1].me->trigger_detail_log = false;
+    triggers.close_proximity = true;  // Mark as close proximity event
+    continue_logging = 128;           // Continue logging for additional steps
+    return true;
+  }
+
   if (ctx->proximity_slowdown_enabled) {
     triggers.proximity_slowdown = true;
     return true;
@@ -654,10 +713,8 @@ void formatDetailedPairLog(std::ostringstream& text, ParticleInteraction interac
   text << interaction[1].me->short_name << "↔" << interaction[0].me->short_name << scientific << setprecision(3)
        << enable_plain_vec_format << " 👣 " << interaction[1].dist;
   for (int i = 1; i >= 0; i--) {
-    text << " ∿" << setw(7) << fixed << setprecision(3) << t[i].q_perc << "  🏎️"
-         << (thresh[i].reached_v_threshold ? "🚀" : "  ") << setw(6) << (thresh[i].v_len / C) << "  ℏ "
-         << (thresh[i].exceeded_planck_threshold ? "⚛️" : "  ") << fixed << setw(6) << setprecision(0)
-         << thresh[i].planck_energy;
+    text << " ∿" << setw(7) << fixed << setprecision(3) << t[i].q_perc << "  🏎️" << setw(6) << (thresh[i].v_len / C)
+         << "  ℏ " << fixed << setw(6) << setprecision(0) << thresh[i].planck_energy;
   }
 
   for (int i = 1; i >= 0; i--) {
@@ -690,9 +747,9 @@ std::string formatPerParticleLog(SimContext* ctx, ParticleInteraction interactio
 
   text << interaction.me->short_name << "↔" << interaction.ot->short_name << scientific << setprecision(3)
        << enable_plain_vec_format << " 👣 " << interaction.dist << " ∿" << setw(7) << fixed
-       << ((interaction.me->charge / E_CHARGE) * 100.0f) << "  🏎️" << (thresh.reached_v_threshold ? "🚀" : "  ")
-       << setw(6) << setprecision(1) << (thresh.v_len / C) << scientific << " ⮕" << interaction.me->vel << "  ℏ "
-       << (thresh.exceeded_planck_threshold ? "⚛️" : "  ") << fixed << setw(6) << setprecision(0) << thresh.planck_energy
+       << ((interaction.me->charge / E_CHARGE) * 100.0f) << "  🏎️" << setw(6) << setprecision(1) << (thresh.v_len / C)
+       << scientific << " ⮕" << interaction.me->vel << "  ℏ " << fixed << setw(6) << setprecision(0)
+       << thresh.planck_energy
        << scientific << setprecision(3) << enable_plain_vec_format << "  r " << magnitude(interaction.me->pos) << " ⮕"
        << interaction.me->pos << setprecision(3) << "  💪" << force.total_f_len << " ⮕ " << force.total_f_vec << "  Δ% "
        << (std::fabs(change.force_change) > FORCE_CHANGE_THRESHOLD ? "📊" : "  ") << fixed << setw(6) << setprecision(2)
@@ -729,10 +786,6 @@ void maybeLogPairDetailsWhenClose(SimContext* ctx, ParticleInteraction interacti
   for (size_t i = 0; i < 2; i++) {
     thresh[i].v_len = magnitude(interaction[i].me->vel);
     thresh[i].planck_energy = calcAngularMomentumInPlanckUnits(interaction[i].me->momentum, interaction[i].me->pos);
-    constexpr double SPEED_THRESHOLD = 0.95 * C;
-    constexpr float PLANCK_THRESHOLD = 50.0f;
-    thresh[i].reached_v_threshold = thresh[i].v_len >= SPEED_THRESHOLD;
-    thresh[i].exceeded_planck_threshold = thresh[i].planck_energy > PLANCK_THRESHOLD;
   }
 
   LogTriggers triggers;
@@ -895,4 +948,12 @@ void logEnergyClamp(SimContext& ctx, const Particle& pa, double total_energy_bef
   cout << oss.str();
   ctx.should_save_error_screenshot = true;
   ctx.run_physics_calc_thread = false;
+}
+
+void logRingEvent(size_t ring_idx, const std::string& message) {
+  // Log to console for OUTER ring only (ring_idx == 1)
+  if (ring_idx == 1) {
+    std::cout << message << std::flush;
+  }
+  writeAllParticleLog(message);
 }

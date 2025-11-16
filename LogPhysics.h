@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Types.h"
+#include "Particles.h"
+#include "SimContext.h"
 #include "Vector.h"
 
 void intervalLogging(SimContext& ctx, int current_log_interval_ms);
@@ -26,3 +27,5 @@ void resetDetailedLogState();
 
 void logEnergyClamp(SimContext& ctx, const Particle& pa, double total_energy_before_clamp, double kinetic_energy,
                     double potential_energy, const Vec3& old_vel);
+
+void logRingEvent(size_t ring_idx, const std::string& message);

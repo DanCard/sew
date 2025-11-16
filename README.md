@@ -105,9 +105,12 @@ This project is a 3D physics simulation of atomic particles (electrons and proto
 
 ### Supporting Headers
 
-- **Types.h**: Defines core data structures:
-  - `Particle`: Structure representing individual particles with properties and actors
-  - `SimulationContext`: Structure containing the entire simulation state
+- **Particles.h**: Defines particle data structures:
+  - `ParticleType`: Enum for particle types (ELECTRON, PROTON)
+  - `Particle`: Structure representing individual particles with physical properties, VTK actors, and logging flags
+
+- **SimContext.h**: Defines simulation-wide state:
+  - `SimContext`: Structure containing the entire simulation state including threading flags, VTK UI state, and camera state
   - Global context declaration
 
 - **Vector.h**: Provides vector math utilities:
@@ -119,6 +122,53 @@ This project is a 3D physics simulation of atomic particles (electrons and proto
   - Physical constants (electron charge, masses, Coulomb constant, etc.)
   - Simulation parameters (time steps, logging thresholds, etc.)
   - Compile-time configuration options
+
+## Threading Architecture
+
+The simulation uses a **3-thread architecture** for optimal performance and responsiveness:
+
+### 1. Main/Render Thread
+- Runs the VTK event loop at ~60 FPS
+- Updates particle visualizations and UI elements
+- Handles user interaction (keyboard/mouse)
+- Must remain responsive to prevent frame drops
+
+### 2. Physics Thread (`physics_calc_thread`)
+- Continuously calculates electromagnetic forces
+- Updates particle positions and velocities
+- Runs thousands of timesteps per rendered frame
+- Must run uninterrupted for accurate simulation timing
+
+### 3. IO Thread (managed by `IOManager`)
+- Handles all file I/O operations asynchronously
+- Writes interval logs and detailed physics logs
+- Saves periodic screenshots to disk
+- Prevents slow disk operations from blocking render or physics threads
+
+### Thread Communication
+
+**Logging Flow:**
+```
+Render thread → request_periodic_logging() → IOManager notifies IO thread
+                                                         ↓
+IO thread       ← wakes up ← intervalLogging() ← writes to log files
+```
+
+**Physics-to-Log Flow:**
+```
+Physics thread → logRingClampEvent() → writeAllParticleLog() (mutex protected)
+                                                         ↓
+                                              interval log file
+```
+
+### Thread Safety
+
+Critical sections use mutexes to prevent race conditions:
+- `writeAllParticleLog()`: Protected by mutex (called from both IO thread and physics thread)
+- IOManager uses condition variables for producer-consumer pattern
+- SimContext uses `std::atomic` for lock-free communication between threads
+
+Without the IO thread, file writes (10-50ms) would block either rendering (causing stuttering) or physics (causing timing errors). The async architecture keeps both threads running smoothly.
 
 ## Key Features
 

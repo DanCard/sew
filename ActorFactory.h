@@ -3,10 +3,11 @@
 #include <vtkSmartPointer.h>
 
 class vtkProp;
+class vtkActor;
 class vtkLODActor;
 class vtkTransform;
 
-#include "Types.h"
+#include "Vector.h"
 
 struct RenderConfig {
   Vec3 baseColor{1, 1, 1};

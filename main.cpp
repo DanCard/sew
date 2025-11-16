@@ -31,7 +31,7 @@
 #include "Rendering.h"
 #include "SaveWindowGeometry.h"
 #include "Screenshot.h"
-#include "Types.h"
+#include "SimContext.h"
 
 // Global context instance definition
 SimContext g_ctx;

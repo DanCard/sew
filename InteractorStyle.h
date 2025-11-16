@@ -4,7 +4,8 @@
 
 class vtkTextActor;
 
-#include "Types.h"
+#include "Particles.h"
+#include "SimContext.h"
 
 class KeyPressInteractorStyle : public vtkInteractorStyleTrackballCamera {
  public:

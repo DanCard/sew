@@ -8,7 +8,7 @@
 #include <mutex>
 #include <thread>
 
-#include "Types.h"
+#include "SimContext.h"
 
 class vtkRenderWindow;
 class vtkImageData;

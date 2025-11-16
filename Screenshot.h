@@ -1,10 +1,11 @@
 #pragma once
 
-#include "Types.h"
+#include <string>
+
+#include "SimContext.h"
 
 class vtkRenderWindow;
 class vtkImageData;
-#include <string>
 
 // Create logs/screenshots directory and save a screenshot with timestamp
 void saveScreenshot(vtkRenderWindow* renWin, SimContext& ctx);
