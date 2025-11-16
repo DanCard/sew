@@ -39,8 +39,8 @@ struct RingConfig {
 };
 
 constexpr RingConfig RINGS[] = {
-    {2.0e-15, 1.0, "INNER"},  // Ring 0: inner
-    {1.0e-14, 1.0, "OUTER"}   // Ring 1: outer
+    {2.0e-15, 1.01, "INNER"},  // Ring 0: inner
+    {1.0e-14, 1.00, "OUTER"}   // Ring 1: outer
 };
 constexpr size_t NUM_RINGS = sizeof(RINGS) / sizeof(RINGS[0]);
 
@@ -66,9 +66,13 @@ void enforceEscapeRadius(SimContext& ctx) {
   for (size_t i = 0; i < ctx.particles.size(); ++i) {
     auto& pa = ctx.particles[i];
     if (magnitude_sq(pa.pos) > DONT_ESCAPE_RADIUS_SQ) {
-      std::cout << "\tPARTICLE " << i << " EXCEEDED DON'T ESCAPE RADIUS. Setting velocity to zero.  Was: " << pa.vel
+      Vec3 dir_to_origin = normalize(pa.pos) * -1.0;
+      constexpr double RETURN_VELOCITY = 1e6;  // Gently steer the particle back toward the nucleus.
+      Vec3 new_velocity = dir_to_origin * RETURN_VELOCITY;
+      std::cout << "\tPARTICLE " << i
+                << " EXCEEDED DON'T ESCAPE RADIUS. Nudging inward.  Old vel: " << pa.vel << " new vel: " << new_velocity
                 << "\n";
-      pa.vel = {0.0, 0.0, 0.0};
+      pa.vel = new_velocity;
       pa.pos = normalize(pa.pos) * DONT_ESCAPE_RADIUS * 0.98;
     }
   }
@@ -585,8 +589,6 @@ void prepareParticlesForTimestep(SimContext* ctx, double sim_time) {
     current_phase = 2.0 * PI * pa.frequency * sim_time + pa.phase_offset;
     pa.charge = pa.base_charge * (1.0 + cos(current_phase));
     pa.magnet_strength = pa.base_magnet * (1.0 + cos(current_phase + PI));
-    pa.prev_total_force = pa.total_force;
-    // Initialize nearest neighbor tracking for this timestep
     pa.nearest_neighbor_dist_sq = std::numeric_limits<double>::max();
   }
 }
