@@ -40,6 +40,7 @@ struct ParticleForceResult {
 static void writePhysicsDetailedLog(const std::string& text, SimContext& ctx);
 static void writePerParticleLog(const std::string& line, const Particle& particle);
 static void writePerParticleDetailLog(const std::string& line, const Particle& particle);
+static void writeRingEventLog(const std::string& text);
 
 // Helper to format a double with single-digit exponent when possible
 static std::string format_exp(double val) {
@@ -126,58 +127,20 @@ std::ofstream& physicsDetailedLogStream() {
   return detailed_log;
 }
 
-/*
-  Threads:
-  1. Main/Render thread: VTK rendering loop, UI updates
-  2. Physics thread: Force calculations, position/velocity updates
-  3. IO thread (managed by IOManager): File logging and screenshot saving
+std::ofstream& ringEventLogStream() {
+  static const std::string ring_filename = []() {
+    std::string base_filename = makePhysicsLogFilename();
+    std::filesystem::path base_path = base_filename;
+    std::filesystem::path ring_path =
+        base_path.parent_path() / ("ring-events-" + base_path.stem().string() + base_path.extension().string());
+    return ring_path.string();
+  }();
+  static std::ofstream ring_log(ring_filename, std::ios::out | std::ios::trunc);
+  return ring_log;
+}
 
-  Here's how interval logging flows:
-
-  Render thread (RenderLoop.cpp:166):
-    handlePeriodicLogging()
-      → ctx->io_manager->request_periodic_logging()
-                              ↓
-  IO thread (IOManager.cpp:151):
-      wakes up
-      → intervalLogging()
-        → writeAllParticleLog()
-
-  And here's how ring clamp logging flows:
-
-  Physics thread (Physics.cpp):
-    checkPairImpulseClamp()
-      → logRingClampEvent()
-        → writeAllParticleLog()
-
-  So writeAllParticleLog() is called from both the physics thread AND the IO thread. The mutex I just added is correct
-  and necessary!
-
-  The other log writing functions don't need mutexes because they're each called from only one thread:
-  - writePhysicsDetailedLog() - physics thread only (detailed pair logging)
-  - writePerParticleLog() - IO thread only (via intervalLogging)
-  - writePerParticleDetailLog() - physics thread only (detailed pair logging)
-
-  The IOManager exists specifically to prevent slow disk I/O from blocking the render thread (causing frame drops) or
-  the physics thread (causing timing errors).
-*/
-
-// THREAD SAFETY: This function is called from multiple threads and requires mutex protection
-//
-// Called by:
-// 1. IO thread: intervalLogging() → logSingleParticle() → writeAllParticleLog()
-// 2. Physics thread: checkPairImpulseClamp() → logRingClampEvent() → writeAllParticleLog()
-//
-// WITHOUT MUTEX: Both threads could simultaneously write to the same file stream, causing:
-// - Interleaved output (log lines mixed together, corrupted data)
-// - Stream corruption (undefined behavior from concurrent std::ofstream operations)
-// - Lost data (one thread's write overwriting another's partial write)
-//
-// The mutex ensures only one thread writes to intervalLogStream() at a time.
+// Called only by IO thread via intervalLogging() → logSingleParticle() / logSummary()
 void writeAllParticleLog(const std::string& text) {
-  static std::mutex log_mutex;
-  std::lock_guard<std::mutex> lock(log_mutex);
-
   auto& stream = intervalLogStream();
   if (!stream.is_open()) return;
   stream << text;
@@ -560,13 +523,14 @@ void calcForceChanges(ParticleInteraction interaction[2], ParticleForceResult fo
 
 bool shouldLog(ParticleInteraction interaction[2], ParticleForceChange changes[2], SimContext* ctx,
                LogTriggers& triggers) {
+  constexpr int CONTINUE_LOGGING = 16;
   static int continue_logging = 0;
   // Check if we should log due to outer ring crossing (check if either particle has flag set)
   if (interaction[0].me->trigger_detail_log || interaction[1].me->trigger_detail_log) {
     interaction[0].me->trigger_detail_log = false;  // Clear flags
     interaction[1].me->trigger_detail_log = false;
-    triggers.close_proximity = true;  // Mark as close proximity event
-    continue_logging = 128;           // Continue logging for additional steps
+    triggers.close_proximity = true;      // Mark as close proximity event
+    continue_logging = CONTINUE_LOGGING;  // Continue logging for additional steps
     return true;
   }
 
@@ -583,12 +547,12 @@ bool shouldLog(ParticleInteraction interaction[2], ParticleForceChange changes[2
       triggers.close_proximity = true;
       if (std::fabs(changes[i].force_change) > FORCE_CHANGE_THRESHOLD) {
         triggers.force_change = true;
-        continue_logging = 128;
+        continue_logging = CONTINUE_LOGGING;
         return true;
       }
       if (std::fabs(changes[i].angle_change_deg) > DIRECTION_CHANGE_THRESHOLD_DEG) {
         triggers.direction_change = true;
-        continue_logging = 128;
+        continue_logging = CONTINUE_LOGGING;
         return true;
       }
     }
@@ -846,6 +810,13 @@ static void writePerParticleDetailLog(const std::string& line, const Particle& p
   stream.flush();
 }
 
+static void writeRingEventLog(const std::string& text) {
+  auto& stream = ringEventLogStream();
+  if (!stream.is_open()) return;
+  stream << text;
+  stream.flush();
+}
+
 void logEnergyClamp(SimContext& ctx, const Particle& pa, double total_energy_before_clamp, double kinetic_energy,
                     double potential_energy, const Vec3& old_vel) {
   std::ostringstream oss;
@@ -867,5 +838,5 @@ void logRingEvent(size_t ring_idx, const std::string& message) {
   // if (ring_idx == 1) {
   //   std::cout << message << std::flush;
   // }
-  writeAllParticleLog(message);
+  writeRingEventLog(message);
 }
