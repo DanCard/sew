@@ -39,8 +39,9 @@ struct RingConfig {
 };
 
 constexpr RingConfig RINGS[] = {
-    {2.0e-15, 1.01, "INNER"},  // Ring 0: inner
-    {1.0e-14, 1.00, "OUTER"}   // Ring 1: outer
+    {2.0e-15, 1.01, "· INNER "},  // Ring 0: inner
+    {1.0e-14, 1.01, "⊙ middle"},  // Ring 1: middle
+    {2.0e-14, 1.01, "◯ OUTER "}   // Ring 2: outer
 };
 constexpr size_t NUM_RINGS = sizeof(RINGS) / sizeof(RINGS[0]);
 
@@ -92,17 +93,17 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
       state.ring_entry_speed[ring_idx][1] = magnitude(p2.vel);
       state.ring_entry_dist[ring_idx] = dist;
 
-      // Log entry for OUTER ring only (ring_idx == 1)
-      if (ring_idx == 1) {
+      // Log entry for outer rings only (ring_idx >= 1)
+      if (ring_idx > 0) {
         std::ostringstream msg;
-        msg << "🔵 " << ring.name << " ring ENTRY @ " << std::scientific << std::setprecision(2) << dist
-            << "m: " << p1.short_name << " v:" << state.ring_entry_speed[ring_idx][0] << " " << p2.short_name
+        msg << "◎ " << ring.name << " entry " << std::scientific << std::setprecision(2) << dist << " " << p1.short_name
+            << " v:" << state.ring_entry_speed[ring_idx][0] << " " << p2.short_name
             << " v:" << state.ring_entry_speed[ring_idx][1] << "\n";
         logRingEvent(ring_idx, msg.str());
 
         // Trigger detailed logging after outer ring crossing
-        p1.trigger_detail_log = true;
-        p2.trigger_detail_log = true;
+        p1.ring_log_event = true;
+        p2.ring_log_event = true;
       }
     }
 
@@ -156,17 +157,16 @@ void checkPairImpulseClamp(Particle& p1, Particle& p2, size_t i, size_t j, doubl
 
       // Log the exit event (logging separated from physics)
       std::ostringstream msg;
-      msg << "⚡ " << ring.name << " ring @ " << std::scientific << std::setprecision(2)
-          << state.ring_entry_dist[ring_idx] << "m: " << p1.short_name
-          << " (enter:" << state.ring_entry_speed[ring_idx][0] << " exit:" << v_exit[0] << " clamped:" << v_final[0]
-          << ") " << p2.short_name << " (enter:" << state.ring_entry_speed[ring_idx][1] << " exit:" << v_exit[1]
-          << " clamped:" << v_final[1] << ") " << "\n";
+      msg << ring.name << " ring @ " << std::scientific << std::setprecision(2) << state.ring_entry_dist[ring_idx]
+          << "m: " << p1.short_name << " (enter:" << state.ring_entry_speed[ring_idx][0] << " exit:" << v_exit[0]
+          << " clamped:" << v_final[0] << ") " << p2.short_name << " (enter:" << state.ring_entry_speed[ring_idx][1]
+          << " exit:" << v_exit[1] << " clamped:" << v_final[1] << ") " << "\n";
       logRingEvent(ring_idx, msg.str());
 
       // Trigger detailed logging after outer ring exit
       if (ring_idx == 1) {
-        p1.trigger_detail_log = true;
-        p2.trigger_detail_log = true;
+        p1.ring_log_event = true;
+        p2.ring_log_event = true;
       }
     }
   }
@@ -227,7 +227,7 @@ double calcPairForces(Particle& p1, Particle& p2, SimContext* ctx, size_t i, siz
   ParticleInteraction* interaction;
   if (ctx->particles.size() <= MAX_CACHED_PARTICLES) {
     // Get static interaction cache (initialized on first call, updated each timestep)
-    interaction = updateInteraction(i, j, p1, p2, dist_len_safe, e_force_vec);
+    interaction = updateInteraction(i, j, dist_len_safe, e_force_vec);
   } else {
     cout << "interaction cache handles up to max " << MAX_CACHED_PARTICLES << " particles.";
     triggerDebuggerBreak();
@@ -529,7 +529,7 @@ void calcEnergyForParticle(Particle& pa, SimContext& ctx, double dt) {
               << "  step = " << ctx.n_time_steps.load() << "\n"
               << "  Breaking into debugger...\n"
               << std::flush;
-    triggerDebuggerBreak();
+    std::abort();
   }
 
   // Sanity check: velocity should never exceed speed of light
@@ -551,7 +551,7 @@ void calcEnergyForParticle(Particle& pa, SimContext& ctx, double dt) {
               << "  Breaking into debugger...\n"
               << std::flush;
     v_mag = C;
-    triggerDebuggerBreak();
+    std::abort();
   }
 
   // Update position
@@ -722,6 +722,7 @@ double calculateAdaptiveTimestep(SimContext* ctx, double min_dist_sq, size_t clo
 
 void physics_calc_thread(SimContext* ctx) {
   ctx->simulation_time = 0.0;
+  initializeInteractionCache(*ctx);
   while (ctx->run_physics_calc_thread) {
     double sim_time = ctx->simulation_time;
 

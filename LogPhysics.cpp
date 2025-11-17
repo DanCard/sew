@@ -139,7 +139,7 @@ std::ofstream& ringEventLogStream() {
   return ring_log;
 }
 
-// Called only by IO thread via intervalLogging() → logSingleParticle() / logSummary()
+// Called only by IO thread via intervalLogging() → logSummary()
 void writeAllParticleLog(const std::string& text) {
   auto& stream = intervalLogStream();
   if (!stream.is_open()) return;
@@ -454,7 +454,7 @@ void logSingleParticle(Particle& pa, SimContext& ctx, EnergyAccumulators& energy
 // ============================================================================
 
 static ParticleInteraction interaction_cache[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES][2];
-static bool interaction_cache_initialized[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES] = {};
+
 static double prev_total_force[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES];
 static Vec3 prev_force_direction[MAX_CACHED_PARTICLES][MAX_CACHED_PARTICLES];
 
@@ -473,23 +473,21 @@ constexpr double DIRECTION_CHANGE_THRESHOLD_DEG = 1;
 
 struct LogTriggers {
   bool proximity_slowdown = false;
-  bool velocity_threshold = false;
-  bool planck_threshold = false;
   bool close_proximity = false;
   bool force_change = false;
   bool direction_change = false;
   bool continuation = false;
+  bool ring_event = false;
 
   std::string formatPrefix() const {
     std::ostringstream oss;
     oss << "[";
     oss << (proximity_slowdown ? "⏱️" : "  ");
-    oss << (velocity_threshold ? "🚀" : "  ");
-    oss << (planck_threshold ? "⚛️" : "  ");
     oss << (close_proximity ? "📏" : "  ");
     oss << (force_change ? "📊" : "  ");
     oss << (direction_change ? "🔄" : "  ");
     oss << (continuation ? "▶" : " ");
+    oss << (ring_event ? "◯" : " ");
     oss << "] ";
     return oss.str();
   }
@@ -526,11 +524,11 @@ bool shouldLog(ParticleInteraction interaction[2], ParticleForceChange changes[2
   constexpr int CONTINUE_LOGGING = 16;
   static int continue_logging = 0;
   // Check if we should log due to outer ring crossing (check if either particle has flag set)
-  if (interaction[0].me->trigger_detail_log || interaction[1].me->trigger_detail_log) {
-    interaction[0].me->trigger_detail_log = false;  // Clear flags
-    interaction[1].me->trigger_detail_log = false;
-    triggers.close_proximity = true;      // Mark as close proximity event
-    continue_logging = CONTINUE_LOGGING;  // Continue logging for additional steps
+  if (interaction[0].me->ring_log_event || interaction[1].me->ring_log_event) {
+    interaction[0].me->ring_log_event = false;  // Clear flags
+    interaction[1].me->ring_log_event = false;
+    triggers.ring_event = true;  // Mark as close proximity event
+    // continue_logging = CONTINUE_LOGGING;  // Continue logging for additional steps
     return true;
   }
 
@@ -596,8 +594,8 @@ void formatDetailedPairLog(std::ostringstream& text, ParticleInteraction interac
   text << interaction[1].me->short_name << "↔" << interaction[0].me->short_name << scientific << setprecision(3)
        << enable_plain_vec_format << " 👣 " << interaction[1].dist;
   for (int i = 1; i >= 0; i--) {
-    text << " ∿" << setw(7) << fixed << setprecision(3) << t[i].q_perc << "  🏎️" << setw(6) << (thresh[i].v_len / C)
-         << "  ℏ " << fixed << setw(6) << setprecision(0) << thresh[i].planck_energy;
+    text << " ∿" << setw(7) << fixed << setprecision(2) << t[i].q_perc << "  🏎️" << setw(6) << (thresh[i].v_len / C)
+         << " ℏ " << fixed << setw(7) << setprecision(0) << thresh[i].planck_energy;
   }
 
   for (int i = 1; i >= 0; i--) {
@@ -731,21 +729,34 @@ void intervalLogging(SimContext& ctx, int current_log_interval_ms) {
 // (Per-timestep pair interaction logging when particles are close)
 // ============================================================================
 
-ParticleInteraction* updateInteraction(size_t i, size_t j, Particle& p1, Particle& p2, double dist_len_safe,
-                                       const Vec3& e_force_vec) {
-  ParticleInteraction* interaction = interaction_cache[i][j];
-
-  if (!interaction_cache_initialized[i][j]) {
-    interaction[0].me = &p1;
-    interaction[0].ot = &p2;
-    interaction[1].me = &p2;
-    interaction[1].ot = &p1;
-    interaction[0].idx1 = i;
-    interaction[0].idx2 = j;
-    interaction[1].idx1 = j;
-    interaction[1].idx2 = i;
-    interaction_cache_initialized[i][j] = true;
+void initializeInteractionCache(SimContext& ctx) {  // Called only once during physics calc start.
+  if (ctx.particles.size() > MAX_CACHED_PARTICLES) {
+    cout << "interaction cache handles up to max " << MAX_CACHED_PARTICLES << " particles.";
+    exit(-1);
+    return;
   }
+
+  for (size_t i = 0; i < ctx.particles.size(); ++i) {
+    for (size_t j = 0; j < ctx.particles.size(); ++j) {
+      ParticleInteraction* interaction = interaction_cache[i][j];
+
+      Particle& p1 = ctx.particles[i];
+      Particle& p2 = ctx.particles[j];
+
+      interaction[0].me = &p1;
+      interaction[0].ot = &p2;
+      interaction[1].me = &p2;
+      interaction[1].ot = &p1;
+      interaction[0].idx1 = i;
+      interaction[0].idx2 = j;
+      interaction[1].idx1 = j;
+      interaction[1].idx2 = i;
+    }
+  }
+}
+
+ParticleInteraction* updateInteraction(size_t i, size_t j, double dist_len_safe, const Vec3& e_force_vec) {
+  ParticleInteraction* interaction = interaction_cache[i][j];
 
   interaction[0].dist = dist_len_safe;
   interaction[1].dist = dist_len_safe;

@@ -73,7 +73,7 @@ struct Particle {
   double nearest_neighbor_dist_sq_log;
   // We compare velocity when particles get close, and clamp the exit velocity to entry velocity.
   bool proximity_ring_clamped = false;
-  bool trigger_detail_log = false;  // Trigger detailed logging after outer ring crossing
+  bool ring_log_event = false;  // Trigger detailed logging after outer ring crossing
 
   // Precision loss tracking (two separate flags with different lifecycles):
   // Sticky flag: Set when precision_loss_this_step occurs, only cleared by interval logger

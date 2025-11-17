@@ -18,7 +18,8 @@ struct ParticleInteraction {  // Stores pairwise interaction data between two pa
   Vec3 B_total_from_ot_at_me;
 };
 
-ParticleInteraction* updateInteraction(size_t i, size_t j, Particle& p1, Particle& p2, double dist_len_safe,
+void initializeInteractionCache(SimContext& ctx);
+ParticleInteraction* updateInteraction(size_t i, size_t j, double dist_len_safe,
                                        const Vec3& e_force_vec);
 void maybeLogPairDetails(SimContext* ctx, ParticleInteraction interaction[2]);
 void resetDetailedLogState();
