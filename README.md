@@ -240,3 +240,7 @@ If parallelization is needed in the future, consider:
 - GPU/CUDA for very large N (1000+ particles)
 - Particle count threshold before enabling OpenMP
 - Spatial domain decomposition to reduce synchronization
+
+## License
+
+This project is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
